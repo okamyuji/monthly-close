@@ -2,6 +2,8 @@
 # Fails when a tracked file or the history holds the account or user name from connections.toml.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# In a UTF-8 locale the macOS grep misses matches after an invalid byte.
+export LC_ALL=C
 
 toml=${SNOWFLAKE_HOME:-$HOME/.snowflake}/connections.toml
 # The driver ignores case and underscores in keys and accepts nested ones.
@@ -19,8 +21,11 @@ patterns=$(sort -u <<<"$patterns")
 # Both git commands run on their own, so that their failure stops the script.
 history=$(git log --all -p)
 tree=$(git grep -nI "")
-if printf '%s\n' "$tree" "$history" | grep -iF -f <(echo "$patterns"); then
+found=0
+printf '%s\n' "$tree" "$history" | grep -iF -f <(echo "$patterns") || found=$?
+if [ "$found" -eq 0 ]; then
 	echo "check-identifiers: the lines above hold a Snowflake identifier" >&2
-	exit 1
 fi
+# Only 1 means that grep finished and found nothing.
+[ "$found" -eq 1 ] || exit 1
 echo "check-identifiers: ok"
