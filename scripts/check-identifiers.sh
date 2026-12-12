@@ -4,9 +4,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 toml=${SNOWFLAKE_HOME:-$HOME/.snowflake}/connections.toml
-key='^[[:space:]]*"?(account|user(_?name)?)"?[[:space:]]*='
-# The driver also accepts other spellings of the keys. Those and unquoted values count as unreadable.
-keys=$(grep -ciE "$key" "$toml" || true)
+# The driver ignores case and underscores in keys and accepts nested ones.
+# Whatever counts here but is not read below makes the check fail.
+keys=$(sed "s/[_\"'[:space:]]//g" "$toml" | grep -ciE '(^|[.{,])(account|user(name)?)=' || true)
 ids=$(sed -nE "s/^[[:space:]]*(account|user)[[:space:]]*=[[:space:]]*[\"']([^\"']+)[\"'].*/\2/p" "$toml")
 if [ -z "$ids" ] || [ "$(wc -l <<<"$ids")" -ne "$keys" ]; then
 	echo "check-identifiers: cannot read every account and user in $toml" >&2
@@ -19,8 +19,7 @@ patterns=$(sort -u <<<"$patterns")
 # Both git commands run on their own, so that their failure stops the script.
 history=$(git log --all -p)
 tree=$(git grep -nI "")
-if grep -iF -f <(echo "$patterns") <<<"$tree
-$history"; then
+if printf '%s\n' "$tree" "$history" | grep -iF -f <(echo "$patterns"); then
 	echo "check-identifiers: the lines above hold a Snowflake identifier" >&2
 	exit 1
 fi
