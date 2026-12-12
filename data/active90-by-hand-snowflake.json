@@ -1,0 +1,33 @@
+[
+ {
+  "model": "active90_correct",
+  "model_id": "",
+  "arm": 1,
+  "task": "active90",
+  "rep": 1,
+  "sql": "-- want: 正解\nWITH days AS (SELECT DATEADD(day, ROW_NUMBER() OVER (ORDER BY SEQ4()) - 1, '2026-01-01'::DATE) AS d FROM TABLE(GENERATOR(ROWCOUNT =\u003e 304))),\nbought AS (SELECT DISTINCT r.customer_id, CONVERT_TIMEZONE('Asia/Tokyo', r.occurred_at)::DATE AS b FROM raw r WHERE r.kind = 'sale')\nSELECT days.d, COUNT(DISTINCT bought.customer_id) AS customers\nFROM days LEFT JOIN bought ON bought.b BETWEEN DATEADD(day, -89, days.d) AND days.d\nGROUP BY days.d ORDER BY days.d\n",
+  "target": "snowflake",
+  "outcome": "打ち切り",
+  "error": "statement timeout",
+  "rows": 100000000,
+  "seconds": 0,
+  "max_join_rows": null,
+  "bytes_scanned": 0,
+  "estimated_bytes": 262789120
+ },
+ {
+  "model": "active90_fast",
+  "model_id": "",
+  "arm": 1,
+  "task": "active90",
+  "rep": 1,
+  "sql": "-- want: 正解\nWITH bought AS (\n  SELECT DISTINCT customer_id, CONVERT_TIMEZONE('Asia/Tokyo', occurred_at)::DATE AS b FROM raw WHERE kind = 'sale'\n),\nspans AS (\n  SELECT b, LEAST(DATEADD(day, 90, b)::DATE, COALESCE(LEAD(b) OVER (PARTITION BY customer_id ORDER BY b), '9999-12-31'::DATE)) AS e FROM bought\n),\nchanges AS (\n  SELECT b AS d, COUNT(*) AS n FROM spans GROUP BY b\n  UNION ALL\n  SELECT e AS d, -COUNT(*) AS n FROM spans GROUP BY e\n),\ndays AS (SELECT DATEADD(day, ROW_NUMBER() OVER (ORDER BY SEQ4()) - 1, '2026-01-01'::DATE)::DATE AS d FROM TABLE(GENERATOR(ROWCOUNT =\u003e 304)))\nSELECT days.d, COALESCE(SUM(changes.n), 0) AS customers\nFROM days LEFT JOIN changes ON changes.d \u003c= days.d\nGROUP BY days.d ORDER BY days.d\n",
+  "target": "snowflake",
+  "outcome": "完走",
+  "rows": 100000000,
+  "seconds": 12.349726792,
+  "max_join_rows": 91811,
+  "bytes_scanned": 66965504,
+  "estimated_bytes": 262789120
+ }
+]
