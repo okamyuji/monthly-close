@@ -26,7 +26,9 @@ fakesnowの起動、テスト、TLA+の仕様の検証、保存済みのSQLの�
 
 ローカル環境で動かす前に`make up`でfakesnowを起動します。`generate`はClaude Codeを、`snowflake`を指定した測定はSnowflakeのクレジットを使います。
 
-`data/sql.json`がすでにあると、`generate`は足りない分だけを書かせます。最初から作り直すときは、このファイルを別の場所へ移してください。`scale`が途中で止まった場合は、測れた分だけが`data/scale-*.partial.json`に残ります。
+`data/sql.json`がすでにあると、`generate`は足りない分だけを書かせます。最初から作り直すときは、このファイルを別の場所へ移してください。`scale`が途中で止まった場合は、測れた分だけが`data/scale-*.partial.json`に残ります。1件も測れずに止まった場合は、前の途中結果をそのまま残します。
+
+同じ接続先に対して`run`、`scale`、`make test`を同時に動かさないでください。同じスキーマを作り直すので、先に動かした方の結果が誤ったまま保存されることがあります。
 
 テストは`make test`で実行してください。`go test ./...`を直接使うと、fakesnowのデータベースを同時に作ろうとして失敗することがあります。
 
@@ -45,7 +47,7 @@ AIに渡した仕様の段階を「条件」と呼びます。渡す文は`exper
 
 採点用のデータでは再送が元と同じ内容で届きます。同じイベントが違う金額で届き直す場合は試していません。条件1の正解46件のうち26件と条件2の正解31件のうち1件は最後に届いた行を使うSQLなので、金額が違う再送が締める前に届くデータでは不正解になります。
 
-本物のセッションには新しいアカウントの初期設定と同じ時差（`America/Los_Angeles`）を指定します。時差に関わる分類はこの値によって変わります。
+本物のセッションには新しいアカウントの初期設定と同じ時差（`America/Los_Angeles`）を指定します。この値が変われば時差に関わる分類も変わります。`internal/warehouse/warehouse.go`の値を`Asia/Tokyo`に変えて同じSQLを採点した結果が`data/result-snowflake-tokyo.json`です。
 
 `data/carry/`には繰越の依頼を試した36件のSQLと採点の結果があります。`data/active90-by-hand-*.json`は、同じ依頼に答える2通りのSQLを手で書いて比べた記録です。
 
@@ -97,7 +99,7 @@ GRANT ROLE monthly_close_role TO USER <利用者名>;
 SELECT CURRENT_ORGANIZATION_NAME() || '-' || CURRENT_ACCOUNT_NAME() AS account;
 ```
 
-この利用者が操作できるデータベースは`monthly_close`だけです。ウェアハウスの使用量が10クレジットに達すると、リソースモニターが停止させます。`WAREHOUSE_TYPE`を省くとAdaptive型で作られることがあり、測定の条件がそろわなくなるので、標準型を明記しています。
+この利用者が操作できるデータベースは`monthly_close`だけです。`MONITOR USAGE`を与えているので、アカウント全体のデータベースとウェアハウスの使用量も見られます。検証専用ではないアカウントで使うときは、見られてよい範囲かを先に確かめてください。ウェアハウスの使用量が10クレジットに達すると、リソースモニターが停止させます。`WAREHOUSE_TYPE`を省くとAdaptive型で作られることがあり、測定の条件がそろわなくなるので、標準型を明記しています。
 
 ### 接続先を設定する
 
@@ -128,10 +130,23 @@ make verify-snowflake
 
 ### 鍵を交換する
 
-新しい鍵を作り、空いている`RSA_PUBLIC_KEY_2`に登録します。`private_key_file`を新しい鍵に変えて接続を確かめてから、古い公開鍵を外してください。
+新しい鍵は別のファイル名で作ります。同じ名前で作ると使用中の秘密鍵が上書きされ、接続できなくなります。
+
+```bash
+openssl genrsa 2048 | openssl pkcs8 -topk8 -inform PEM -out ~/.snowflake/monthly_close_2.p8 -nocrypt
+chmod 600 ~/.snowflake/monthly_close_2.p8
+openssl rsa -in ~/.snowflake/monthly_close_2.p8 -pubout | grep -v -- '-----' | tr -d '\n'
+```
+
+表示された公開鍵を、空いている`RSA_PUBLIC_KEY_2`に登録します。
 
 ```sql
 ALTER USER <利用者名> SET RSA_PUBLIC_KEY_2 = '<新しい公開鍵>';
+```
+
+`connections.toml`の`private_key_file`を新しい鍵に変え、`make verify-snowflake`で接続を確かめてください。接続できたら古い公開鍵を外します。
+
+```sql
 ALTER USER <利用者名> UNSET RSA_PUBLIC_KEY;
 ```
 
@@ -143,4 +158,4 @@ ALTER USER <利用者名> UNSET RSA_PUBLIC_KEY;
 make check-identifiers
 ```
 
-`connections.toml`の`account`と`user`を読み、gitが追跡するファイルに同じ文字列があれば失敗します。
+`connections.toml`の`account`と`user`を読み、gitが追跡するファイルかコミットの履歴に同じ文字列があれば失敗します。

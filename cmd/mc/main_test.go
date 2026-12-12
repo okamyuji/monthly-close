@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/okamyuji/monthly-close/internal/generate"
 	"github.com/okamyuji/monthly-close/internal/jsonfile"
@@ -92,6 +93,24 @@ func TestScaleSavesWhatItMeasured(t *testing.T) {
 		if (err != nil) != c.fails || readErr != nil || len(got) != c.saved {
 			t.Errorf("error %v, %v with %d records in %s, want %d", err, readErr, len(got), c.file, c.saved)
 		}
+	}
+}
+
+func TestScaleKeepsPartialWhenPreparationFails(t *testing.T) {
+	t.Chdir(t.TempDir())
+	partial := "data/scale-local.partial.json"
+	if err := errors.Join(jsonfile.Write(picksFile, []runner.Scored{}), jsonfile.Write(partial, []runner.Scaled{{Rows: 7}})); err != nil {
+		t.Fatal(err)
+	}
+	// Creating this many rows takes longer than the deadline.
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	err := run(ctx, []string{"scale", "-target", "local", "-rows", "50000000"})
+	if err == nil || !strings.Contains(err.Error(), "set up") {
+		t.Fatalf("error = %v, want one from the preparation", err)
+	}
+	if got, err := jsonfile.Read[runner.Scaled](partial); err != nil || len(got) != 1 || got[0].Rows != 7 {
+		t.Errorf("partial = %+v, %v, want the earlier record", got, err)
 	}
 }
 
