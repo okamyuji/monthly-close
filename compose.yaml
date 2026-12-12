@@ -1,0 +1,10 @@
+services:
+  fakesnow:
+    build: docker/fakesnow
+    ports: ["127.0.0.1:18617:18617"]
+    mem_limit: 4g
+    volumes: ["./tmp/profile:/profile"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 18617), 2)"]
+      interval: 1s
+      retries: 30
