@@ -12,6 +12,7 @@ import (
 
 	"github.com/okamyuji/monthly-close/internal/generate"
 	"github.com/okamyuji/monthly-close/internal/jsonfile"
+	"github.com/okamyuji/monthly-close/internal/report"
 	"github.com/okamyuji/monthly-close/internal/runner"
 	"github.com/okamyuji/monthly-close/internal/warehouse"
 )
@@ -31,7 +32,7 @@ func main() {
 }
 
 func run(ctx context.Context, args []string) error {
-	usage := errors.New("usage: mc generate|run|scale [flags]")
+	usage := errors.New("usage: mc generate|run|scale|report [flags]")
 	if len(args) == 0 {
 		return usage
 	}
@@ -63,6 +64,8 @@ func run(ctx context.Context, args []string) error {
 			return errors.New("rows must be 1000 or more")
 		}
 		return scaleAll(ctx, *target, *rows)
+	case "report":
+		return writeReport()
 	}
 	return usage
 }
@@ -99,4 +102,22 @@ func scaleAll(ctx context.Context, target string, rows int) (err error) {
 	scaled, err := runner.Scale(ctx, db, rows, runner.Pick(scored, 3))
 	// A failed run may have cost an hour, so its measurements are kept.
 	return errors.Join(err, jsonfile.Write("data/scale-"+target+".json", scaled))
+}
+
+func writeReport() error {
+	var scored []runner.Scored
+	var scaled []runner.Scaled
+	for _, target := range []string{warehouse.Local, warehouse.Snowflake} {
+		a, errScored := jsonfile.Read[runner.Scored]("data/result-" + target + ".json")
+		b, errScaled := jsonfile.Read[runner.Scaled]("data/scale-" + target + ".json")
+		if err := errors.Join(errScored, errScaled); err != nil {
+			return err
+		}
+		scored, scaled = append(scored, a...), append(scaled, b...)
+	}
+	text, err := report.Markdown(scored, scaled)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile("data/report.md", []byte(text), 0o644)
 }

@@ -96,3 +96,33 @@ func TestScaleNeedsSnowflakeResults(t *testing.T) {
 		t.Error("scale returned no error without " + picksFile)
 	}
 }
+
+func TestReportJoinsBothTargets(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := run(context.Background(), []string{"report"}); err == nil {
+		t.Error("report returned no error without results")
+	}
+	r := generate.Record{Model: "m", Arm: 1, Task: "now", Rep: 1}
+	write := func(target string) {
+		err := errors.Join(
+			jsonfile.Write("data/result-"+target+".json", []runner.Scored{{Record: r, Target: target, Class: score.Correct}}),
+			jsonfile.Write("data/scale-"+target+".json", []runner.Scaled{{Record: r, Target: target, Outcome: runner.Finished}}))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("local")
+	write("snowflake")
+	if err := run(context.Background(), []string{"report"}); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile("data/report.md"); err != nil || !strings.Contains(string(b), "| 1 | 1/1（100%） | 1/1（100%） |") {
+		t.Errorf("report = %s, %v", b, err)
+	}
+	if err := jsonfile.Write("data/scale-local.json", []runner.Scaled{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(context.Background(), []string{"report"}); err == nil {
+		t.Error("report accepted a missing measurement")
+	}
+}
