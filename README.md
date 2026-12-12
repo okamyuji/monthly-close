@@ -26,7 +26,7 @@ fakesnowの起動、テスト、TLA+の仕様の検証、保存済みのSQLの�
 
 ローカル環境で動かす前に`make up`でfakesnowを起動します。`generate`はClaude Codeを、`snowflake`を指定した測定はSnowflakeのクレジットを使います。
 
-`data/sql.json`がすでにあると、`generate`は足りない分だけを書かせます。最初から作り直すときは、このファイルを別の場所へ移してください。`scale`が途中で止まった場合は、測れた分だけが`data/scale-*.partial.json`に残ります。1件も測れずに止まった場合は、前の途中結果をそのまま残します。
+`data/sql.json`がすでにあると、`generate`は足りない分だけを書かせます。最初から作り直すときは、このファイルを別の場所へ移してください。`scale`が途中で止まった場合は、測れた分だけが`data/scale-*.partial.json`に残ります。1件も測れずに止まった場合は前の途中結果をそのまま残し、1件でも測れた場合は置き換えます。
 
 同じ接続先に対して`run`、`scale`、`make test`を同時に動かさないでください。同じスキーマを作り直すので、先に動かした方の結果が誤ったまま保存されることがあります。
 
@@ -150,6 +150,8 @@ ALTER USER <利用者名> SET RSA_PUBLIC_KEY_2 = '<新しい公開鍵>';
 ALTER USER <利用者名> UNSET RSA_PUBLIC_KEY;
 ```
 
+次に交換するときは、ファイル名の`_2`と`RSA_PUBLIC_KEY`の`_2`の有無を入れ替えます。
+
 秘密鍵が漏れた疑いがあるときは、先に古い公開鍵を外します。
 
 ### 識別子が混ざっていないか確かめる
@@ -158,4 +160,4 @@ ALTER USER <利用者名> UNSET RSA_PUBLIC_KEY;
 make check-identifiers
 ```
 
-`connections.toml`の`account`と`user`を読み、gitが追跡するファイルかコミットの履歴に同じ文字列があれば失敗します。
+`connections.toml`の`account`と`user`を読み、gitが追跡するファイルかコミットの履歴に同じ文字列があれば失敗します。設定やgitを読めないときも失敗します。

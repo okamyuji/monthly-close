@@ -79,3 +79,6 @@ if [ "${1:-}" = "--diff" ]; then
 		exit 1
 	fi
 fi
+if [ "$(count Killed)" = 0 ]; then
+	echo "gremlins: no mutant ran on the changed lines"
+fi
