@@ -1,0 +1,2 @@
+-- want: SQLの誤り
+SELECT FROM WHERE

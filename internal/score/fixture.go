@@ -17,7 +17,9 @@ type Event struct {
 }
 
 // Japan is the zone that decides days and months in the definitions.
-var Japan = time.FixedZone("JST", 9*60*60)
+var Japan = time.FixedZone("JST", japanOffset)
+
+const japanOffset = 9 * 60 * 60
 
 func jst(month time.Month, day, hour int) time.Time {
 	return time.Date(2026, month, day, hour, 0, 0, 0, Japan)

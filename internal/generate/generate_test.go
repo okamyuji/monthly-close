@@ -72,7 +72,12 @@ func TestRunResumesAfterFailure(t *testing.T) {
 	}
 	seen := map[string]int{}
 	old := 0
+	last := ""
 	for _, r := range read(t, path) {
+		if r.key() < last {
+			t.Errorf("record %s is saved after %s", r.key(), last)
+		}
+		last = r.key()
 		seen[r.key()]++
 		if r.SQL == "SELECT 1" {
 			old++

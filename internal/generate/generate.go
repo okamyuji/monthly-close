@@ -3,15 +3,15 @@ package generate
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 
+	"github.com/okamyuji/monthly-close/internal/jsonfile"
 	"github.com/okamyuji/monthly-close/internal/prompt"
 )
 
@@ -27,7 +27,7 @@ type Record struct {
 	Arm     int    `json:"arm"`
 	Task    string `json:"task"`
 	Rep     int    `json:"rep"`
-	Prompt  string `json:"prompt"`
+	Prompt  string `json:"prompt,omitempty"`
 	SQL     string `json:"sql"`
 }
 
@@ -50,7 +50,7 @@ func extractSQL(text string) string {
 // Run fills path with reps answers per arm, task and model. Answers already in
 // the file are kept, so a stopped run continues where it left off.
 func Run(ctx context.Context, path, root string, reps int, ask Ask) error {
-	done, err := Load(path)
+	done, err := jsonfile.Read[Record](path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -135,28 +135,7 @@ func answer(ctx context.Context, r *Record, ask Ask) error {
 	return nil
 }
 
-// Load reads the records in path.
-func Load(path string) ([]Record, error) {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	var records []Record
-	if err := json.Unmarshal(b, &records); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-	return records, nil
-}
-
 func save(path string, records []Record) error {
-	sort.Slice(records, func(i, j int) bool { return records[i].key() < records[j].key() })
-	b, err := json.MarshalIndent(records, "", " ")
-	if err != nil {
-		return err
-	}
-	// Rename keeps the old file whole when the process dies during the write.
-	if err := os.WriteFile(path+".tmp", append(b, '\n'), 0o644); err != nil {
-		return err
-	}
-	return os.Rename(path+".tmp", path)
+	slices.SortFunc(records, func(a, b Record) int { return strings.Compare(a.key(), b.key()) })
+	return jsonfile.Write(path, records)
 }

@@ -10,10 +10,14 @@ import (
 )
 
 // Quoted text and comments may hold a semicolon that does not end a statement.
-var (
+const (
 	comment = `--[^\n]*|//[^\n]*|(?s:/\*.*?\*/)`
 	quoted  = `(?s:'(?:[^'\\]|\\.|'')*'|"(?:[^"]|"")*"|\$\$.*?\$\$)`
-	token   = regexp.MustCompile(comment + `|` + quoted)
+	tokens  = comment + `|` + quoted
+)
+
+var (
+	token   = regexp.MustCompile(tokens)
 	opening = regexp.MustCompile(`['"]|/\*|\$\$`)
 	word    = regexp.MustCompile(`^[A-Za-z]+\b`)
 )

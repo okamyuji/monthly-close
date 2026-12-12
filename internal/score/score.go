@@ -90,9 +90,7 @@ func canonical(task string, rows [][]any) string {
 		}
 		out = append(out, strings.Join(cells, separator))
 	}
-	if keyLen > 0 {
-		sort.Strings(out)
-	}
+	sort.Strings(out)
 	return strings.Join(out, " ")
 }
 
