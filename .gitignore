@@ -1,0 +1,6 @@
+docs/superpowers/
+pilot/
+.superpowers/
+tmp/
+tools/tla/tla2tools.jar
+cover.out
