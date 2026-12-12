@@ -15,6 +15,34 @@ make verify
 
 fakesnowの起動、テスト、TLA+の仕様の検証、保存済みのSQLの採点を順に行い、最後にfakesnowを止めます。この手順はSnowflakeのアカウントがなくても動きます。
 
+## 測り直す
+
+| コマンド | 行うこと | 結果 |
+|---|---|---|
+| `go run ./cmd/mc generate -reps 10` | AIにSQLを書かせる。途中で止まっても続きから再開する | `data/sql.json` |
+| `go run ./cmd/mc run -target snowflake` | 小さなデータで採点する。`local`も選べる | `data/result-*.json` |
+| `go run ./cmd/mc scale -target snowflake -rows 100000000` | 本物で正解したSQLを大きなデータで測る。`local`も選べる | `data/scale-*.json` |
+| `go run ./cmd/mc report` | 両方の環境の結果を表にまとめる | `data/report.md` |
+
+ローカル環境で動かす前に`make up`でfakesnowを起動します。`generate`はClaude Codeを、`snowflake`を指定した測定はSnowflakeのクレジットを使います。
+
+`data/sql.json`がすでにあると、`generate`は足りない分だけを書かせます。最初から作り直すときは、このファイルを別の場所へ移してください。
+
+## 結果の読み方
+
+AIに渡した仕様の段階を「条件」と呼びます。渡す文は`experiment/`にあります。
+
+| 条件 | 渡すもの |
+|---|---|
+| 1 | 表の説明と依頼 |
+| 2 | 条件1と定義の下書き |
+| 3 | 条件1と抜けを直した定義 |
+| 4 | 条件3とTLA+の仕様 |
+
+`data/report.md`の「ローカルでの打ち切りの予測」は、結合後の行数が入力の10倍を超えたSQLを「本物で打ち切り」と予測した結果です。fakesnowは`INSERT`と`MERGE`の結合後の行数を返さないので、取り込みの依頼は未計測になります。
+
+`data/active90-by-hand-*.json`は、同じ依頼に答える2通りのSQLを手で書いて比べた記録です。
+
 ## Snowflakeに鍵ペア認証で接続する
 
 接続には[鍵ペア認証](https://docs.snowflake.com/en/user-guide/key-pair-auth)を使います。秘密鍵はローカル環境に置き、公開鍵だけをSnowflakeに登録する方式です。プログラムにパスワードを渡す必要はありません。
