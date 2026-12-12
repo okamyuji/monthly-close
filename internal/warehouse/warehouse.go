@@ -80,6 +80,7 @@ func (db *DB) prepare(ctx context.Context) error {
 	}
 	if db.Target == Local {
 		setup = append([]string{"CREATE DATABASE IF NOT EXISTS monthly_close"}, setup...)
+		setup = append(setup, "PRAGMA enable_profiling='json'", "PRAGMA profiling_output='"+profilePath+"'")
 	} else {
 		setup = append(setup, "ALTER SESSION SET USE_CACHED_RESULT = FALSE")
 	}

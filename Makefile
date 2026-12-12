@@ -4,7 +4,6 @@
 COMPOSE := $(shell docker compose version >/dev/null 2>&1 && echo docker compose || echo docker-compose)
 
 up:
-	mkdir -p tmp/profile
 	$(COMPOSE) up -d --build --wait
 
 down:
@@ -13,9 +12,12 @@ down:
 tla:
 	scripts/tlc.sh
 
-# fakesnow fails when two packages create the database at the same time.
+# fakesnow fails when two packages create the database at the same time. The
+# variable also reaches the go test that gremlins starts.
+export GOFLAGS := -p=1
+
 test:
-	go test -p 1 -race -count=1 -coverprofile=cover.out ./...
+	go test -race -count=1 -coverprofile=cover.out ./...
 
 # One worker: parallel runs would fight over the same schema and count as kills.
 quality: test
@@ -33,5 +35,5 @@ verify: up test tla
 	$(MAKE) down
 
 verify-snowflake:
-	MC_TARGET=snowflake go test -p 1 -count=1 ./internal/warehouse ./internal/runner
+	MC_TARGET=snowflake go test -count=1 ./internal/warehouse ./internal/runner
 	go run ./cmd/mc run -target snowflake

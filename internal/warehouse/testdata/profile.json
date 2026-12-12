@@ -1,0 +1,13 @@
+{
+ "io": {"total_bytes_read": 0},
+ "operator": [{
+  "type": "HASH_GROUP_BY", "intermediate_rows": 900000000,
+  "children": [{
+   "type": "PIECEWISE_MERGE_JOIN", "intermediate_rows": 84610787,
+   "children": [
+    {"type": "TABLE_SCAN", "intermediate_rows": 365, "children": []},
+    {"type": "HASH_JOIN", "intermediate_rows": 1000000, "children": []}
+   ]
+  }]
+ }]
+}

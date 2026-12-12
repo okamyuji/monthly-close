@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -14,7 +15,7 @@ import (
 
 func TestRunRejectsBadArguments(t *testing.T) {
 	t.Chdir(t.TempDir())
-	if err := jsonfile.Write(sqlFile, []generate.Record{}); err != nil {
+	if err := errors.Join(jsonfile.Write(sqlFile, []generate.Record{}), jsonfile.Write(picksFile, []runner.Scored{})); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range []struct {
@@ -27,6 +28,9 @@ func TestRunRejectsBadArguments(t *testing.T) {
 		{[]string{"generate", "-unknown"}, "unknown"},
 		{[]string{"run", "-target", "nope"}, "nope"},
 		{[]string{"run", "-unknown"}, "unknown"},
+		{[]string{"scale", "-target", "nope"}, "nope"},
+		{[]string{"scale", "-rows", "999"}, "rows"},
+		{[]string{"scale", "-unknown"}, "unknown"},
 	} {
 		err := run(context.Background(), c.args)
 		if err == nil || !strings.Contains(err.Error(), c.want) {
@@ -55,5 +59,40 @@ func TestRunNeedsGeneratedSQL(t *testing.T) {
 	t.Chdir(t.TempDir())
 	if err := run(context.Background(), []string{"run", "-target", "local"}); err == nil {
 		t.Error("run returned no error without data/sql.json")
+	}
+}
+
+func TestScaleSavesWhatItMeasured(t *testing.T) {
+	t.Chdir(t.TempDir())
+	pick := func(arm, rep int, task, sql string) runner.Scored {
+		return runner.Scored{Record: generate.Record{Model: "m", Arm: arm, Task: task, Rep: rep, SQL: sql}, Class: score.Correct}
+	}
+	insert := "INSERT INTO ledger SELECT * FROM raw WHERE load_id = {load_id}"
+	good := []runner.Scored{
+		pick(1, 1, "closed", "SELECT 1"), pick(1, 2, "closed", "SELECT 1"), pick(1, 3, "closed", "SELECT 1"),
+		pick(1, 4, "closed", "SELECT 1"), pick(2, 1, "ingest", insert),
+	}
+	// Losing first_load breaks the preparation of the next ingest record.
+	broken := []runner.Scored{pick(1, 1, "closed", "DROP TABLE first_load"), pick(2, 1, "ingest", insert)}
+	for _, c := range []struct {
+		in    []runner.Scored
+		fails bool
+		saved int
+	}{{good, false, 4}, {broken, true, 1}} {
+		if err := jsonfile.Write(picksFile, c.in); err != nil {
+			t.Fatal(err)
+		}
+		err := run(context.Background(), []string{"scale", "-target", "local", "-rows", "1000"})
+		got, readErr := jsonfile.Read[runner.Scaled]("data/scale-local.json")
+		if (err != nil) != c.fails || readErr != nil || len(got) != c.saved {
+			t.Errorf("error %v, %v with %d records saved, want %d", err, readErr, len(got), c.saved)
+		}
+	}
+}
+
+func TestScaleNeedsSnowflakeResults(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := run(context.Background(), []string{"scale", "-target", "local"}); err == nil {
+		t.Error("scale returned no error without " + picksFile)
 	}
 }

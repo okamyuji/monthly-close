@@ -16,7 +16,10 @@ import (
 	"github.com/okamyuji/monthly-close/internal/warehouse"
 )
 
-const sqlFile = "data/sql.json"
+const (
+	sqlFile   = "data/sql.json"
+	picksFile = "data/result-snowflake.json"
+)
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -28,7 +31,7 @@ func main() {
 }
 
 func run(ctx context.Context, args []string) error {
-	usage := errors.New("usage: mc generate|run [flags]")
+	usage := errors.New("usage: mc generate|run|scale [flags]")
 	if len(args) == 0 {
 		return usage
 	}
@@ -50,6 +53,16 @@ func run(ctx context.Context, args []string) error {
 			return err
 		}
 		return scoreAll(ctx, *target)
+	case "scale":
+		target := flags.String("target", warehouse.Local, "local or snowflake")
+		rows := flags.Int("rows", 1_000_000, "events to generate")
+		if err := flags.Parse(args[1:]); err != nil {
+			return err
+		}
+		if *rows < 1000 {
+			return errors.New("rows must be 1000 or more")
+		}
+		return scaleAll(ctx, *target, *rows)
 	}
 	return usage
 }
@@ -69,4 +82,21 @@ func scoreAll(ctx context.Context, target string) (err error) {
 		return err
 	}
 	return jsonfile.Write("data/result-"+target+".json", scored)
+}
+
+// scaleAll measures the same statements on both targets: those that were
+// correct on Snowflake.
+func scaleAll(ctx context.Context, target string, rows int) (err error) {
+	scored, err := jsonfile.Read[runner.Scored](picksFile)
+	if err != nil {
+		return err
+	}
+	db, err := warehouse.Open(ctx, target, "MC_RUN")
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, db.Close(ctx)) }()
+	scaled, err := runner.Scale(ctx, db, rows, runner.Pick(scored, 3))
+	// A failed run may have cost an hour, so its measurements are kept.
+	return errors.Join(err, jsonfile.Write("data/scale-"+target+".json", scaled))
 }
