@@ -104,6 +104,19 @@ func TestLedgerIsResetBetweenRecords(t *testing.T) {
 	}
 }
 
+func TestServerCrashOnOneStatementIsAnSQLError(t *testing.T) {
+	// fakesnow answers HTTP 500 for this format; Snowflake rejects the value.
+	bad := generate.Record{Task: "now", SQL: "SELECT TO_TIMESTAMP_TZ('x +09:00', 'YYYY-MM-DD HH24:MI:SS TZH:TZM')"}
+	good, _ := sample(t, "now_correct")
+	out, err := Run(context.Background(), open(t), []generate.Record{bad, good})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out[0].Class != score.SQLError || out[1].Class != score.Correct {
+		t.Errorf("classes = %s (%s), %s", out[0].Class, out[0].Error, out[1].Class)
+	}
+}
+
 func TestConnectionLossStopsTheRun(t *testing.T) {
 	db, err := warehouse.Open(context.Background(), target(), "MC_TEST_RUNNER_LOST")
 	if err != nil {

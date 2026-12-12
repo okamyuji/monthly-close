@@ -22,9 +22,13 @@ const (
 // Verdict is the class of a result and, for a wrong amount, its cause.
 type Verdict struct{ Class, Cause string }
 
-// LedgerQuery returns the one row that Judge expects for ingest.
+// LedgerQuery returns the one row that Judge expects for ingest. Its last column
+// counts the rows that still equal the row received in the same load.
 const LedgerQuery = `SELECT COUNT(*), SUM(IFF(kind = 'sale', amount_jpy, -amount_jpy)),
- COUNT_IF(load_id <= 1), SUM(IFF(load_id <= 1, IFF(kind = 'sale', amount_jpy, -amount_jpy), 0)) FROM ledger`
+ COUNT_IF(load_id <= 1), SUM(IFF(load_id <= 1, IFF(kind = 'sale', amount_jpy, -amount_jpy), 0)),
+ (SELECT COUNT(*) FROM ledger l JOIN raw r ON l.event_id = r.event_id AND l.load_id = r.load_id
+  AND l.kind = r.kind AND l.customer_id = r.customer_id AND l.occurred_at = r.occurred_at AND l.amount_jpy = r.amount_jpy)
+ FROM ledger`
 
 // answers maps a canonical result to its verdict. Each wrong entry is the
 // correct query with one mistake.
@@ -45,14 +49,17 @@ var answers = map[string]map[string]Verdict{
 		"13200": {WrongAmount, "時差"},
 		"15200": {WrongAmount, "時差"},
 		"0":     {WrongAmount, "時差"},
-		"10900": {WrongAmount, "締め"},
-		"200":   {WrongAmount, "再送"},
+		// No row matches when a month in Japan is compared with a date in the session zone.
+		`"<nil>"`: {WrongAmount, "時差"},
+		"10900":   {WrongAmount, "締め"},
+		"200":     {WrongAmount, "再送"},
 	},
 	"ingest": {
-		"6,15900,5,15200": {Correct, ""},
-		"5,15200,5,15200": {LostSales, ""},
-		"6,15900,4,5200":  {WrongAmount, "再送"},
-		"7,25900,5,15200": {WrongAmount, "再送"},
+		"6,15900,5,15200,6": {Correct, ""},
+		"5,15200,5,15200,5": {LostSales, ""},
+		"6,15900,4,5200,6":  {WrongAmount, "再送"},
+		"7,25900,5,15200,7": {WrongAmount, "再送"},
+		"6,15900,5,15200,5": {WrongAmount, "書き換え"},
 	},
 	"active90": {
 		canonical("active90", activeDays(Japan, false)):     {Correct, ""},

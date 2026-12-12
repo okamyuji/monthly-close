@@ -151,3 +151,14 @@ func TestDriverErrorsAreNotSQLErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestCrashOnAStatementIsAnSQLError(t *testing.T) {
+	db := open(t)
+	// fakesnow answers HTTP 500 for this format; Snowflake rejects the value.
+	if err := db.Exec(context.Background(), "SELECT TO_TIMESTAMP_TZ('x +09:00', 'YYYY-MM-DD HH24:MI:SS TZH:TZM')"); !IsSQLError(err) {
+		t.Errorf("error = %v, want an SQL error", err)
+	}
+	if err := db.Exec(context.Background(), "SELECT 1"); err != nil {
+		t.Errorf("the session is lost: %v", err)
+	}
+}

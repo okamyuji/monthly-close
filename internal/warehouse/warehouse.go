@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"strings"
 	"time"
 
 	sf "github.com/snowflakedb/gosnowflake/v2"
@@ -26,6 +27,8 @@ const (
 var ErrTimeout = errors.New("statement timeout")
 
 const statementTimeout = 630
+
+var errCrashed = errors.New("fakesnow crashed on the statement")
 
 // DB is one session with a schema of its own.
 type DB struct {
@@ -48,7 +51,7 @@ func Open(ctx context.Context, target, schema string) (*DB, error) {
 	dsn := "autoConfig"
 	switch target {
 	case Local:
-		dsn = "user:pw@127.0.0.1:18617/d/s?account=fakesnow&protocol=http"
+		dsn = "user:pw@127.0.0.1:18617/d/s?account=fakesnow&protocol=http&maxRetryCount=1"
 	case Snowflake:
 		if err := os.Setenv("SNOWFLAKE_DEFAULT_CONNECTION_NAME", "monthly_close"); err != nil {
 			return nil, err
@@ -167,6 +170,10 @@ func (db *DB) classify(ctx context.Context, err error) error {
 	if db.Target == Local && errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return ErrTimeout
 	}
+	// fakesnow answers 500 when DuckDB raises an error that it does not translate.
+	if db.Target == Local && strings.Contains(err.Error(), "HTTP Status: 500") {
+		return fmt.Errorf("%w: %w", errCrashed, err)
+	}
 	return err
 }
 
@@ -174,5 +181,5 @@ func (db *DB) classify(ctx context.Context, err error) error {
 // driver numbers its own failures, such as a lost connection, from 250000.
 func IsSQLError(err error) bool {
 	var e *sf.SnowflakeError
-	return errors.As(err, &e) && e.Number > 0 && e.Number < 250000
+	return errors.Is(err, errCrashed) || errors.As(err, &e) && e.Number > 0 && e.Number < 250000
 }

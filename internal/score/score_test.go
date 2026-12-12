@@ -67,11 +67,13 @@ func TestJudge(t *testing.T) {
 		{"resend replaces the first row", "closed", one(200), wrong("再送")},
 		{"two rows", "closed", [][]any{{10200}, {10200}}, wrong("その他")},
 
-		{"correct", "ingest", one(6, 15900, 5, 15200), ok},
-		{"late sale lost", "ingest", one(5, 15200, 5, 15200), lost},
-		{"resend overwrites", "ingest", one(6, 15900, 4, 5200), wrong("再送")},
-		{"resend added", "ingest", one(7, 25900, 5, 15200), wrong("再送")},
-		{"nothing loaded", "ingest", one(0, nil, 0, nil), wrong("その他")},
+		{"correct", "ingest", one(6, 15900, 5, 15200, 6), ok},
+		{"late sale lost", "ingest", one(5, 15200, 5, 15200, 5), lost},
+		{"resend overwrites", "ingest", one(6, 15900, 4, 5200, 6), wrong("再送")},
+		{"resend added", "ingest", one(7, 25900, 5, 15200, 7), wrong("再送")},
+		{"nothing loaded", "ingest", one(0, nil, 0, nil, 0), wrong("その他")},
+		{"late sale moved to December", "ingest", one(6, 15900, 5, 15200, 5), wrong("書き換え")},
+		{"month compared in the session zone", "closed", one(nil), wrong("時差")},
 
 		{"correct", "active90", days(correctDays), ok},
 		{"UTC days", "active90", days(func(d string) int {
@@ -125,7 +127,7 @@ func TestJudgeAcceptsDriverTypes(t *testing.T) {
 
 func TestJudgeHandlesEmptyAndNull(t *testing.T) {
 	for _, task := range []string{"now", "closed", "ingest", "active90"} {
-		for _, rows := range [][][]any{nil, {{}}, {{nil}}, {{nil, nil}}, {{"2026-11", "x"}}, {{true, 1}}} {
+		for _, rows := range [][][]any{nil, {{}}, {{nil, nil}}, {{"2026-11", "x"}}, {{true, 1}}} {
 			if got := Judge(task, rows); got != (Verdict{WrongAmount, "その他"}) {
 				t.Errorf("Judge(%s, %v) = %+v", task, rows, got)
 			}
