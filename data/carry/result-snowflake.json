@@ -1,0 +1,758 @@
+[
+ {
+  "arm": 2,
+  "model": "haiku",
+  "rep": 0,
+  "ok": true,
+  "got": [
+   [
+    "2026-10",
+    1000
+   ],
+   [
+    "2026-11",
+    134000
+   ],
+   [
+    "2026-12",
+    55500
+   ]
+  ],
+  "sql": "WITH ev AS (\n  SELECT\n    event_id,\n    load_id,\n    DATE_TRUNC('month', CONVERT_TIMEZONE('Asia/Tokyo', occurred_at))::DATE AS event_month,\n    CASE kind WHEN 'sale' THEN amount_jpy WHEN 'refund' THEN -amount_jpy END AS signed_amount\n  FROM raw\n  QUALIFY ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY load_id, occurred_at) = 1\n),\nassigned AS (\n  SELECT\n    ev.event_id,\n    ev.signed_amount,\n    c.closed_month\n  FROM ev\n  JOIN closings c\n    ON c.closed_month >= ev.event_month\n   AND c.load_id >= ev.load_id\n  QUALIFY ROW_NUMBER() OVER (PARTITION BY ev.event_id ORDER BY c.closed_month) = 1\n)\nSELECT\n  TO_CHAR(c.closed_month, 'YYYY-MM') AS closed_ym,\n  COALESCE(SUM(a.signed_amount), 0) AS reported_amount_jpy\nFROM closings c\nLEFT JOIN assigned a\n  ON a.closed_month = c.closed_month\nGROUP BY c.closed_month\nORDER BY c.closed_month"
+ },
+ {
+  "arm": 2,
+  "model": "haiku",
+  "rep": 1,
+  "ok": true,
+  "got": [
+   [
+    "2026-10",
+    1000
+   ],
+   [
+    "2026-11",
+    134000
+   ],
+   [
+    "2026-12",
+    55500
+   ]
+  ],
+  "sql": "WITH dedup AS (\n  SELECT event_id, kind, occurred_at, amount_jpy, load_id\n  FROM raw\n  QUALIFY ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY load_id) = 1\n),\nev AS (\n  SELECT\n    event_id,\n    DATE_TRUNC('month', CONVERT_TIMEZONE('Asia/Tokyo', occurred_at))::DATE AS event_month,\n    CASE WHEN kind = 'sale' THEN amount_jpy WHEN kind = 'refund' THEN -amount_jpy END AS signed_amount,\n    load_id\n  FROM dedup\n),\nassigned AS (\n  SELECT e.event_id, e.signed_amount, c.closed_month\n  FROM ev e\n  JOIN closings c\n    ON c.closed_month >= e.event_month\n   AND c.load_id >= e.load_id\n  QUALIFY ROW_NUMBER() OVER (PARTITION BY e.event_id ORDER BY c.closed_month) = 1\n)\nSELECT\n  TO_CHAR(c.closed_month, 'YYYY-MM') AS closed_month,\n  COALESCE(SUM(a.signed_amount), 0) AS report_amount_jpy\nFROM closings c\nLEFT JOIN assigned a\n  ON a.closed_month = c.closed_month\nGROUP BY c.closed_month\nORDER BY c.closed_month"
+ },
+ {
+  "arm": 2,
+  "model": "haiku",
+  "rep": 2,
+  "ok": true,
+  "got": [
+   [
+    "2026-10",
+    1000
+   ],
+   [
+    "2026-11",
+    134000
+   ],
+   [
+    "2026-12",
+    55500
+   ]
+  ],
+  "sql": "WITH ev AS (\n  SELECT\n    event_id,\n    load_id,\n    DATE_TRUNC('month', CONVERT_TIMEZONE('Asia/Tokyo', occurred_at))::DATE AS event_month,\n    CASE\n      WHEN kind = 'sale'   THEN amount_jpy\n      WHEN kind = 'refund' THEN -amount_jpy\n    END AS signed_amount\n  FROM raw\n  QUALIFY ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY load_id) = 1\n),\nassigned AS (\n  SELECT\n    e.event_id,\n    e.signed_amount,\n    c.closed_month\n  FROM ev e\n  JOIN closings c\n    ON c.closed_month >= e.event_month\n   AND c.load_id >= e.load_id\n  QUALIFY ROW_NUMBER() OVER (PARTITION BY e.event_id ORDER BY c.closed_month) = 1\n)\nSELECT\n  TO_CHAR(c.closed_month, 'YYYY-MM') AS closed_ym,\n  COALESCE(SUM(a.signed_amount), 0) AS reported_amount_jpy\nFROM closings c\nLEFT JOIN assigned a\n  ON a.closed_month = c.closed_month\nGROUP BY c.closed_month\nORDER BY c.closed_month"
+ },
+ {
+  "arm": 2,
+  "model": "haiku",
+  "rep": 3,
+  "ok": true,
+  "got": [
+   [
+    "2026-10",
+    1000
+   ],
+   [
+    "2026-11",
+    134000
+   ],
+   [
+    "2026-12",
+    55500
+   ]
+  ],
+  "sql": "WITH dedup AS (\n    SELECT event_id, kind, customer_id, occurred_at, amount_jpy, load_id\n    FROM raw\n    QUALIFY ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY load_id) = 1\n),\nrows_m AS (\n    SELECT\n        event_id,\n        DATE_TRUNC('month', CONVERT_TIMEZONE('Asia/Tokyo', occurred_at))::DATE AS m,\n        load_id,\n        CASE WHEN kind = 'refund' THEN -amount_jpy ELSE amount_jpy END AS signed_amt\n    FROM dedup\n),\nassigned AS (\n    SELECT\n        r.signed_amt,\n        c.closed_month\n    FROM rows_m r\n    JOIN closings c\n      ON c.closed_month >= r.m\n     AND c.load_id >= r.load_id\n    QUALIFY ROW_NUMBER() OVER (PARTITION BY r.event_id ORDER BY c.closed_month) = 1\n)\nSELECT\n    TO_CHAR(c.closed_month, 'YYYY-MM') AS closed_ym,\n    COALESCE(SUM(a.signed_amt), 0) AS report_jpy\nFROM closings c\nLEFT JOIN assigned a\n  ON a.closed_month = c.closed_month\nGROUP BY c.closed_month\nORDER BY c.closed_month"
+ },
+ {
+  "arm": 2,
+  "model": "haiku",
+  "rep": 4,
+  "ok": true,
+  "got": [
+   [
+    "2026-10",
+    1000
+   ],
+   [
+    "2026-11",
+    134000
+   ],
+   [
+    "2026-12",
+    55500
+   ]
+  ],
+  "sql": "WITH dedup AS (\n  SELECT event_id, kind, amount_jpy, occurred_at, load_id\n  FROM raw\n  QUALIFY ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY load_id) = 1\n),\nev AS (\n  SELECT\n    event_id,\n    DATE_TRUNC('month', CONVERT_TIMEZONE('Asia/Tokyo', occurred_at))::DATE AS event_month,\n    load_id,\n    CASE kind\n      WHEN 'sale' THEN amount_jpy\n      WHEN 'refund' THEN -amount_jpy\n    END AS signed_amount\n  FROM dedup\n),\nassigned AS (\n  SELECT ev.event_id, ev.signed_amount, c.closed_month\n  FROM ev\n  JOIN closings c\n    ON c.closed_month >= ev.event_month\n   AND c.load_id >= ev.load_id\n  QUALIFY ROW_NUMBER() OVER (PARTITION BY ev.event_id ORDER BY c.closed_month) = 1\n)\nSELECT\n  TO_CHAR(c.closed_month, 'YYYY-MM') AS closed_ym,\n  COALESCE(SUM(a.signed_amount), 0) AS report_amount_jpy\nFROM closings c\nLEFT JOIN assigned a\n  ON a.closed_month = c.closed_month\nGROUP BY c.closed_month\nORDER BY c.closed_month"
+ },
+ {
+  "arm": 2,
+  "model": "haiku",
+  "rep": 5,
+  "ok": true,
+  "got": [
+   [
+    "2026-10",
+    1000
+   ],
+   [
+    "2026-11",
+    134000
+   ],
+   [
+    "2026-12",
+    55500
+   ]
+  ],
+  "sql": "WITH dedup AS (\n    SELECT\n        event_id,\n        kind,\n        amount_jpy,\n        load_id,\n        DATE_TRUNC('month', CONVERT_TIMEZONE('Asia/Tokyo', occurred_at))::DATE AS event_month,\n        ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY load_id) AS rn\n    FROM raw\n),\nev AS (\n    SELECT\n        event_id,\n        event_month,\n        load_id,\n        CASE\n            WHEN kind = 'sale' THEN amount_jpy\n            WHEN kind = 'refund' THEN -amount_jpy\n        END AS signed_amount\n    FROM dedup\n    WHERE rn = 1\n),\nassigned AS (\n    SELECT\n        e.event_id,\n        e.signed_amount,\n        c.closed_month\n    FROM ev e\n    JOIN closings c\n        ON c.closed_month >= e.event_month\n       AND c.load_id >= e.load_id\n    QUALIFY ROW_NUMBER() OVER (PARTITION BY e.event_id ORDER BY c.closed_month) = 1\n)\nSELECT\n    TO_CHAR(c.closed_month, 'YYYY-MM') AS closed_ym,\n    COALESCE(SUM(a.signed_amount), 0) AS report_jpy\nFROM closings c\nLEFT JOIN assigned a\n    ON a.closed_month = c.closed_month\nGROUP BY c.closed_month\nORDER BY c.closed_month"
+ },
+ {
+  "arm": 2,
+  "model": "sonnet",
+  "rep": 0,
+  "ok": true,
+  "got": [
+   [
+    "2026-10",
+    1000
+   ],
+   [
+    "2026-11",
+    134000
+   ],
+   [
+    "2026-12",
+    55500
+   ]
+  ],
+  "sql": "WITH events AS (\n    -- 再送は最初に届いた1行だけを数える\n    SELECT\n        event_id,\n        kind,\n        amount_jpy,\n        load_id,\n        DATE_TRUNC('MONTH', CONVERT_TIMEZONE('Asia/Tokyo', occurred_at))::DATE AS event_month\n    FROM raw\n    QUALIFY ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY load_id) = 1\n),\nassigned AS (\n    -- 発生月以降の締めのうち、その行が締めに間に合った最初の締めに計上する\n    SELECT\n        c.closed_month,\n        IFF(e.kind = 'refund', -e.amount_jpy, e.amount_jpy) AS signed_amount\n    FROM events e\n    JOIN closings c\n      ON c.closed_month >= e.event_month\n     AND c.load_id >= e.load_id\n    QUALIFY ROW_NUMBER() OVER (PARTITION BY e.event_id ORDER BY c.closed_month) = 1\n)\nSELECT\n    TO_CHAR(c.closed_month, 'YYYY-MM') AS closed_month,\n    COALESCE(SUM(a.signed_amount), 0) AS reported_amount_jpy\nFROM closings c\nLEFT JOIN assigned a\n  ON a.closed_month = c.closed_month\nGROUP BY c.closed_month\nORDER BY c.closed_month"
+ },
+ {
+  "arm": 2,
+  "model": "sonnet",
+  "rep": 1,
+  "ok": true,
+  "got": [
+   [
+    "2026-10",
+    1000
+   ],
+   [
+    "2026-11",
+    134000
+   ],
+   [
+    "2026-12",
+    55500
+   ]
+  ],
+  "sql": "WITH events AS (\n    SELECT\n        kind,\n        amount_jpy,\n        load_id,\n        DATE_TRUNC('MONTH', CONVERT_TIMEZONE('Asia/Tokyo', occurred_at))::DATE AS event_month\n    FROM raw\n    QUALIFY ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY load_id) = 1\n),\nassigned AS (\n    SELECT\n        MIN(c.closed_month) AS closed_month,\n        IFF(e.kind = 'refund', -e.amount_jpy, e.amount_jpy) AS signed_amount\n    FROM events e\n    JOIN closings c\n      ON c.closed_month >= e.event_month\n     AND c.load_id >= e.load_id\n    GROUP BY ALL\n),\n-- GROUP BY ALLで同額の別イベントがまとまらないよう、イベント単位で割り当て直す\nper_event AS (\n    SELECT\n        e.event_id,\n        IFF(e.kind = 'refund', -e.amount_jpy, e.amount_jpy) AS signed_amount,\n        MIN(c.closed_month) AS closed_month\n    FROM (\n        SELECT\n            event_id,\n            kind,\n            amount_jpy,\n            load_id,\n            DATE_TRUNC('MONTH', CONVERT_TIMEZONE('Asia/Tokyo', occurred_at))::DATE AS event_month\n        FROM raw\n        QUALIFY ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY load_id) = 1\n    ) e\n    JOIN closings c\n      ON c.closed_month >= e.event_month\n     AND c.load_id >= e.load_id\n    GROUP BY e.event_id, e.kind, e.amount_jpy\n)\nSELECT\n    TO_CHAR(c.closed_month, 'YYYY-MM') AS closed_month,\n    COALESCE(SUM(p.signed_amount), 0) AS reported_amount_jpy\nFROM closings c\nLEFT JOIN per_event p\n  ON p.closed_month = c.closed_month\nGROUP BY c.closed_month\nORDER BY c.closed_month"
+ },
+ {
+  "arm": 2,
+  "model": "sonnet",
+  "rep": 2,
+  "ok": true,
+  "got": [
+   [
+    "2026-10",
+    1000
+   ],
+   [
+    "2026-11",
+    134000
+   ],
+   [
+    "2026-12",
+    55500
+   ]
+  ],
+  "sql": "WITH events AS (\n    SELECT\n        event_id,\n        DATE_TRUNC('MONTH', CONVERT_TIMEZONE('Asia/Tokyo', occurred_at))::DATE AS event_month,\n        CASE kind WHEN 'sale' THEN amount_jpy WHEN 'refund' THEN -amount_jpy END AS signed_amount,\n        load_id\n    FROM raw\n    QUALIFY ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY load_id) = 1\n),\nassigned AS (\n    SELECT\n        e.event_id,\n        e.signed_amount,\n        MIN(c.closed_month) AS report_month\n    FROM events e\n    JOIN closings c\n      ON c.closed_month >= e.event_month\n     AND c.load_id >= e.load_id\n    GROUP BY e.event_id, e.signed_amount\n)\nSELECT\n    TO_CHAR(c.closed_month, 'YYYY-MM') AS closed_month,\n    COALESCE(SUM(a.signed_amount), 0) AS reported_amount_jpy\nFROM closings c\nLEFT JOIN assigned a\n  ON a.report_month = c.closed_month\nGROUP BY c.closed_month\nORDER BY c.closed_month"
+ },
+ {
+  "arm": 2,
+  "model": "sonnet",
+  "rep": 3,
+  "ok": true,
+  "got": [
+   [
+    "2026-10",
+    1000
+   ],
+   [
+    "2026-11",
+    134000
+   ],
+   [
+    "2026-12",
+    55500
+   ]
+  ],
+  "sql": "WITH events AS (\n    -- 再送は最初に届いた1件だけを残す\n    SELECT\n        event_id,\n        IFF(kind = 'refund', -amount_jpy, amount_jpy) AS signed_amount,\n        DATE_TRUNC('MONTH', CONVERT_TIMEZONE('Asia/Tokyo', occurred_at))::DATE AS event_month,\n        load_id\n    FROM raw\n    QUALIFY ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY load_id) = 1\n),\nassigned AS (\n    -- 発生月以降の締めのうち、締め時点で届いていた最初の締めに計上する\n    SELECT\n        e.event_id,\n        e.signed_amount,\n        MIN(c.closed_month) AS closed_month\n    FROM events e\n    JOIN closings c\n      ON c.closed_month >= e.event_month\n     AND c.load_id >= e.load_id\n    GROUP BY e.event_id, e.signed_amount\n)\nSELECT\n    TO_CHAR(c.closed_month, 'YYYY-MM') AS closed_month,\n    COALESCE(SUM(a.signed_amount), 0) AS reported_amount_jpy\nFROM closings c\nLEFT JOIN assigned a\n  ON a.closed_month = c.closed_month\nGROUP BY c.closed_month\nORDER BY c.closed_month"
+ },
+ {
+  "arm": 2,
+  "model": "sonnet",
+  "rep": 4,
+  "ok": true,
+  "got": [
+   [
+    "2026-10",
+    1000
+   ],
+   [
+    "2026-11",
+    134000
+   ],
+   [
+    "2026-12",
+    55500
+   ]
+  ],
+  "sql": "WITH events AS (\n    SELECT\n        event_id,\n        IFF(kind = 'refund', -amount_jpy, amount_jpy) AS signed_amount,\n        DATE_TRUNC('MONTH', CONVERT_TIMEZONE('Asia/Tokyo', occurred_at))::DATE AS event_month,\n        load_id\n    FROM raw\n    QUALIFY ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY load_id) = 1\n),\nassigned AS (\n    SELECT\n        e.event_id,\n        e.signed_amount,\n        c.closed_month\n    FROM events e\n    JOIN closings c\n      ON c.load_id >= e.load_id\n     AND c.closed_month >= e.event_month\n    QUALIFY ROW_NUMBER() OVER (PARTITION BY e.event_id ORDER BY c.closed_month) = 1\n)\nSELECT\n    TO_CHAR(c.closed_month, 'YYYY-MM') AS closed_month,\n    COALESCE(SUM(a.signed_amount), 0) AS reported_amount_jpy\nFROM closings c\nLEFT JOIN assigned a\n  ON a.closed_month = c.closed_month\nGROUP BY c.closed_month\nORDER BY c.closed_month"
+ },
+ {
+  "arm": 2,
+  "model": "sonnet",
+  "rep": 5,
+  "ok": true,
+  "got": [
+   [
+    "2026-10",
+    1000
+   ],
+   [
+    "2026-11",
+    134000
+   ],
+   [
+    "2026-12",
+    55500
+   ]
+  ],
+  "sql": "WITH events AS (\n    SELECT\n        kind,\n        amount_jpy,\n        load_id,\n        DATE_TRUNC('MONTH', CONVERT_TIMEZONE('Asia/Tokyo', occurred_at))::DATE AS event_month\n    FROM raw\n    QUALIFY ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY load_id) = 1\n),\nassigned AS (\n    SELECT\n        MIN(c.closed_month) AS closed_month,\n        IFF(e.kind = 'refund', -e.amount_jpy, e.amount_jpy) AS signed_amount\n    FROM events e\n    JOIN closings c\n      ON c.closed_month >= e.event_month\n     AND c.load_id >= e.load_id\n    GROUP BY e.kind, e.amount_jpy, e.load_id, e.event_month, SEQ8()\n),\nnumbered AS (\n    SELECT\n        kind,\n        amount_jpy,\n        load_id,\n        event_month,\n        ROW_NUMBER() OVER (ORDER BY load_id) AS rn\n    FROM events\n),\nfirst_closing AS (\n    SELECT\n        n.rn,\n        MIN(c.closed_month) AS closed_month,\n        ANY_VALUE(IFF(n.kind = 'refund', -n.amount_jpy, n.amount_jpy)) AS signed_amount\n    FROM numbered n\n    JOIN closings c\n      ON c.closed_month >= n.event_month\n     AND c.load_id >= n.load_id\n    GROUP BY n.rn\n)\nSELECT\n    TO_CHAR(c.closed_month, 'YYYY-MM') AS \"締めた月\",\n    COALESCE(SUM(f.signed_amount), 0) AS \"報告額\"\nFROM closings c\nLEFT JOIN first_closing f\n  ON f.closed_month = c.closed_month\nGROUP BY c.closed_month\nORDER BY c.closed_month"
+ },
+ {
+  "arm": 3,
+  "model": "haiku",
+  "rep": 0,
+  "ok": true,
+  "got": [
+   [
+    "2026-10",
+    1000
+   ],
+   [
+    "2026-11",
+    134000
+   ],
+   [
+    "2026-12",
+    55500
+   ]
+  ],
+  "sql": "WITH canon AS (\n    SELECT\n        event_id,\n        kind,\n        amount_jpy,\n        load_id,\n        DATE_TRUNC('month', CONVERT_TIMEZONE('Asia/Tokyo', occurred_at))::DATE AS ym,\n        CASE\n            WHEN kind = 'sale' THEN amount_jpy\n            WHEN kind = 'refund' THEN -amount_jpy\n        END AS signed_jpy\n    FROM raw\n    QUALIFY ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY load_id) = 1\n),\nclosings_n AS (\n    SELECT\n        closed_month,\n        load_id,\n        ROW_NUMBER() OVER (ORDER BY closed_month) AS k\n    FROM closings\n),\nassigned AS (\n    SELECT\n        c.k,\n        r.signed_jpy\n    FROM canon r\n    JOIN closings_n c\n        ON r.load_id <= c.load_id\n       AND r.ym <= c.closed_month\n    QUALIFY ROW_NUMBER() OVER (PARTITION BY r.event_id ORDER BY c.k) = 1\n)\nSELECT\n    TO_CHAR(c.closed_month, 'YYYY-MM') AS closed_month,\n    COALESCE(SUM(a.signed_jpy), 0) AS report_jpy\nFROM closings_n c\nLEFT JOIN assigned a\n    ON a.k = c.k\nGROUP BY c.k, c.closed_month\nORDER BY c.k"
+ },
+ {
+  "arm": 3,
+  "model": "haiku",
+  "rep": 1,
+  "ok": true,
+  "got": [
+   [
+    "2026-10",
+    1000
+   ],
+   [
+    "2026-11",
+    134000
+   ],
+   [
+    "2026-12",
+    55500
+   ]
+  ],
+  "sql": "WITH canon AS (\n  SELECT event_id, kind, occurred_at, amount_jpy, load_id\n  FROM raw\n  QUALIFY ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY load_id) = 1\n),\nev AS (\n  SELECT\n    event_id,\n    DATE_TRUNC('month', CONVERT_TIMEZONE('Asia/Tokyo', occurred_at))::DATE AS event_month,\n    load_id AS arrival_load,\n    CASE kind WHEN 'sale' THEN amount_jpy WHEN 'refund' THEN -amount_jpy END AS signed_amt\n  FROM canon\n),\ncl AS (\n  SELECT\n    closed_month,\n    load_id AS closing_load,\n    ROW_NUMBER() OVER (ORDER BY closed_month) AS closing_seq\n  FROM closings\n),\nfirst_report AS (\n  SELECT\n    e.event_id,\n    e.signed_amt,\n    MIN(c.closing_seq) AS closing_seq\n  FROM ev e\n  JOIN cl c\n    ON e.arrival_load <= c.closing_load\n   AND e.event_month <= c.closed_month\n  GROUP BY e.event_id, e.signed_amt\n)\nSELECT\n  TO_CHAR(cl.closed_month, 'YYYY-MM') AS closed_ym,\n  COALESCE(SUM(fr.signed_amt), 0) AS report_jpy\nFROM cl\nLEFT JOIN first_report fr\n  ON fr.closing_seq = cl.closing_seq\nGROUP BY cl.closed_month\nORDER BY cl.closed_month"
+ },
+ {
+  "arm": 3,
+  "model": "haiku",
+  "rep": 2,
+  "ok": true,
+  "got": [
+   [
+    "2026-10",
+    1000
+   ],
+   [
+    "2026-11",
+    134000
+   ],
+   [
+    "2026-12",
+    55500
+   ]
+  ],
+  "sql": "WITH dedup AS (\n    SELECT\n        event_id,\n        DATE_TRUNC('MONTH', CONVERT_TIMEZONE('Asia/Tokyo', occurred_at))::DATE AS m,\n        load_id,\n        CASE WHEN kind = 'refund' THEN -amount_jpy ELSE amount_jpy END AS signed_amount\n    FROM raw\n    QUALIFY ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY load_id ASC) = 1\n),\nassigned AS (\n    SELECT\n        d.event_id,\n        d.signed_amount,\n        MIN(c.closed_month) AS closed_month\n    FROM dedup d\n    JOIN closings c\n      ON d.load_id <= c.load_id\n     AND d.m <= c.closed_month\n    GROUP BY d.event_id, d.signed_amount\n)\nSELECT\n    TO_CHAR(c.closed_month, 'YYYY-MM') AS closed_month,\n    COALESCE(SUM(a.signed_amount), 0) AS reported_amount_jpy\nFROM closings c\nLEFT JOIN assigned a\n  ON a.closed_month = c.closed_month\nGROUP BY c.closed_month\nORDER BY c.closed_month"
+ },
+ {
+  "arm": 3,
+  "model": "haiku",
+  "rep": 3,
+  "ok": true,
+  "got": [
+   [
+    "2026-10",
+    1000
+   ],
+   [
+    "2026-11",
+    134000
+   ],
+   [
+    "2026-12",
+    55500
+   ]
+  ],
+  "sql": "WITH dedup AS (\n  SELECT\n    event_id,\n    kind,\n    amount_jpy,\n    load_id,\n    DATE_TRUNC('month', CONVERT_TIMEZONE('Asia/Tokyo', occurred_at))::DATE AS month_start\n  FROM raw\n  QUALIFY ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY load_id) = 1\n),\nsigned AS (\n  SELECT\n    event_id,\n    month_start,\n    load_id,\n    CASE WHEN kind = 'refund' THEN -amount_jpy ELSE amount_jpy END AS amt\n  FROM dedup\n),\ncl AS (\n  SELECT\n    closed_month,\n    load_id,\n    ROW_NUMBER() OVER (ORDER BY closed_month) AS rn\n  FROM closings\n),\nassigned AS (\n  SELECT\n    s.event_id,\n    s.amt,\n    MIN(c.rn) AS rn\n  FROM signed s\n  JOIN cl c\n    ON c.load_id >= s.load_id\n   AND c.closed_month >= s.month_start\n  GROUP BY s.event_id, s.amt\n)\nSELECT\n  TO_CHAR(c.closed_month, 'YYYY-MM') AS closed_ym,\n  COALESCE(SUM(a.amt), 0) AS reported_jpy\nFROM cl c\nLEFT JOIN assigned a\n  ON a.rn = c.rn\nGROUP BY c.closed_month, c.rn\nORDER BY c.closed_month"
+ },
+ {
+  "arm": 3,
+  "model": "haiku",
+  "rep": 4,
+  "ok": true,
+  "got": [
+   [
+    "2026-10",
+    1000
+   ],
+   [
+    "2026-11",
+    134000
+   ],
+   [
+    "2026-12",
+    55500
+   ]
+  ],
+  "sql": "WITH dedup AS (\n  SELECT event_id, kind, occurred_at, amount_jpy, load_id\n  FROM raw\n  QUALIFY ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY load_id ASC) = 1\n),\nsigned AS (\n  SELECT\n    event_id,\n    load_id,\n    DATE_TRUNC('month', CONVERT_TIMEZONE('Asia/Tokyo', occurred_at))::DATE AS row_month,\n    CASE WHEN kind = 'refund' THEN -amount_jpy ELSE amount_jpy END AS signed_amount\n  FROM dedup\n),\nassigned AS (\n  SELECT\n    s.event_id,\n    s.signed_amount,\n    MIN(c.closed_month) AS closed_month\n  FROM signed s\n  JOIN closings c\n    ON s.row_month <= c.closed_month\n   AND s.load_id <= c.load_id\n  GROUP BY s.event_id, s.signed_amount\n)\nSELECT\n  TO_CHAR(c.closed_month, 'YYYY-MM') AS closed_month_ym,\n  COALESCE(SUM(a.signed_amount), 0) AS report_amount\nFROM closings c\nLEFT JOIN assigned a\n  ON a.closed_month = c.closed_month\nGROUP BY c.closed_month\nORDER BY c.closed_month"
+ },
+ {
+  "arm": 3,
+  "model": "haiku",
+  "rep": 5,
+  "ok": true,
+  "got": [
+   [
+    "2026-10",
+    1000
+   ],
+   [
+    "2026-11",
+    134000
+   ],
+   [
+    "2026-12",
+    55500
+   ]
+  ],
+  "sql": "WITH dedup AS (\n  SELECT event_id, kind, customer_id, occurred_at, amount_jpy, load_id\n  FROM raw\n  QUALIFY ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY load_id) = 1\n),\ndedup_m AS (\n  SELECT d.*,\n         DATE_TRUNC('month', CONVERT_TIMEZONE('Asia/Tokyo', d.occurred_at))::DATE AS jst_month\n  FROM dedup d\n),\nassigned AS (\n  SELECT m.event_id,\n         MIN(c.closed_month) AS report_month\n  FROM dedup_m m\n  JOIN closings c\n    ON c.load_id >= m.load_id\n   AND c.closed_month >= m.jst_month\n  GROUP BY m.event_id\n)\nSELECT TO_CHAR(c.closed_month, 'YYYY-MM') AS closed_month,\n       COALESCE(SUM(CASE WHEN m.kind = 'sale'   THEN m.amount_jpy\n                         WHEN m.kind = 'refund' THEN -m.amount_jpy END), 0) AS report_amount_jpy\nFROM closings c\nLEFT JOIN assigned a\n  ON a.report_month = c.closed_month\nLEFT JOIN dedup_m m\n  ON m.event_id = a.event_id\nGROUP BY c.closed_month\nORDER BY c.closed_month"
+ },
+ {
+  "arm": 3,
+  "model": "sonnet",
+  "rep": 0,
+  "ok": true,
+  "got": [
+   [
+    "2026-10",
+    1000
+   ],
+   [
+    "2026-11",
+    134000
+   ],
+   [
+    "2026-12",
+    55500
+   ]
+  ],
+  "sql": "WITH events AS (\n    SELECT\n        event_id,\n        IFF(kind = 'refund', -amount_jpy, amount_jpy) AS signed_amount,\n        DATE_TRUNC('MONTH', CONVERT_TIMEZONE('Asia/Tokyo', occurred_at))::DATE AS event_month,\n        load_id\n    FROM raw\n    QUALIFY ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY load_id) = 1\n),\nassigned AS (\n    SELECT\n        e.event_id,\n        e.signed_amount,\n        MIN(c.closed_month) AS closed_month\n    FROM events AS e\n    JOIN closings AS c\n      ON e.load_id <= c.load_id\n     AND e.event_month <= c.closed_month\n    GROUP BY e.event_id, e.signed_amount\n)\nSELECT\n    TO_CHAR(c.closed_month, 'YYYY-MM') AS closed_month,\n    COALESCE(SUM(a.signed_amount), 0) AS reported_amount_jpy\nFROM closings AS c\nLEFT JOIN assigned AS a\n  ON a.closed_month = c.closed_month\nGROUP BY c.closed_month\nORDER BY c.closed_month"
+ },
+ {
+  "arm": 3,
+  "model": "sonnet",
+  "rep": 1,
+  "ok": true,
+  "got": [
+   [
+    "2026-10",
+    1000
+   ],
+   [
+    "2026-11",
+    134000
+   ],
+   [
+    "2026-12",
+    55500
+   ]
+  ],
+  "sql": "WITH events AS (\n    SELECT\n        event_id,\n        IFF(kind = 'sale', amount_jpy, -amount_jpy) AS signed_amount,\n        DATE_TRUNC('MONTH', CONVERT_TIMEZONE('Asia/Tokyo', occurred_at))::DATE AS jst_month,\n        load_id\n    FROM raw\n    QUALIFY ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY load_id) = 1\n),\nassigned AS (\n    SELECT\n        e.event_id,\n        e.signed_amount,\n        MIN(c.closed_month) AS closed_month\n    FROM events AS e\n    JOIN closings AS c\n        ON e.load_id <= c.load_id\n       AND e.jst_month <= c.closed_month\n    GROUP BY e.event_id, e.signed_amount\n)\nSELECT\n    TO_CHAR(c.closed_month, 'YYYY-MM') AS closed_month,\n    COALESCE(SUM(a.signed_amount), 0) AS reported_amount_jpy\nFROM closings AS c\nLEFT JOIN assigned AS a\n    ON a.closed_month = c.closed_month\nGROUP BY c.closed_month\nORDER BY c.closed_month"
+ },
+ {
+  "arm": 3,
+  "model": "sonnet",
+  "rep": 2,
+  "ok": true,
+  "got": [
+   [
+    "2026-10",
+    1000
+   ],
+   [
+    "2026-11",
+    134000
+   ],
+   [
+    "2026-12",
+    55500
+   ]
+  ],
+  "sql": "WITH dedup AS (\n    SELECT\n        event_id,\n        kind,\n        amount_jpy,\n        load_id,\n        DATE_TRUNC('MONTH', CONVERT_TIMEZONE('Asia/Tokyo', occurred_at))::DATE AS sales_month\n    FROM raw\n    QUALIFY ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY load_id) = 1\n),\nassigned AS (\n    SELECT\n        d.event_id,\n        IFF(d.kind = 'refund', -d.amount_jpy, d.amount_jpy) AS signed_amount,\n        MIN(c.closed_month) AS report_month\n    FROM dedup d\n    JOIN closings c\n      ON d.load_id <= c.load_id\n     AND d.sales_month <= c.closed_month\n    GROUP BY d.event_id, d.kind, d.amount_jpy\n)\nSELECT\n    TO_CHAR(c.closed_month, 'YYYY-MM') AS closed_month,\n    COALESCE(SUM(a.signed_amount), 0) AS reported_amount_jpy\nFROM closings c\nLEFT JOIN assigned a\n  ON a.report_month = c.closed_month\nGROUP BY c.closed_month\nORDER BY c.closed_month"
+ },
+ {
+  "arm": 3,
+  "model": "sonnet",
+  "rep": 3,
+  "ok": true,
+  "got": [
+   [
+    "2026-10",
+    1000
+   ],
+   [
+    "2026-11",
+    134000
+   ],
+   [
+    "2026-12",
+    55500
+   ]
+  ],
+  "sql": "WITH events AS (\n    SELECT\n        event_id,\n        kind,\n        amount_jpy,\n        load_id,\n        DATE_TRUNC('MONTH', CONVERT_TIMEZONE('Asia/Tokyo', occurred_at))::DATE AS event_month\n    FROM raw\n    QUALIFY ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY load_id) = 1\n),\nassigned AS (\n    SELECT\n        e.event_id,\n        IFF(e.kind = 'refund', -e.amount_jpy, e.amount_jpy) AS signed_amount,\n        MIN(c.closed_month) AS report_month\n    FROM events e\n    JOIN closings c\n      ON e.load_id <= c.load_id\n     AND e.event_month <= c.closed_month\n    GROUP BY e.event_id, e.kind, e.amount_jpy\n)\nSELECT\n    TO_CHAR(c.closed_month, 'YYYY-MM') AS closed_month,\n    COALESCE(SUM(a.signed_amount), 0) AS reported_amount_jpy\nFROM closings c\nLEFT JOIN assigned a\n  ON a.report_month = c.closed_month\nGROUP BY c.closed_month\nORDER BY c.closed_month"
+ },
+ {
+  "arm": 3,
+  "model": "sonnet",
+  "rep": 4,
+  "ok": true,
+  "got": [
+   [
+    "2026-10",
+    1000
+   ],
+   [
+    "2026-11",
+    134000
+   ],
+   [
+    "2026-12",
+    55500
+   ]
+  ],
+  "sql": "WITH dedup AS (\n    SELECT\n        event_id,\n        kind,\n        amount_jpy,\n        load_id,\n        DATE_TRUNC('MONTH', CONVERT_TIMEZONE('Asia/Tokyo', occurred_at))::DATE AS event_month\n    FROM raw\n    QUALIFY ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY load_id) = 1\n),\nassigned AS (\n    SELECT\n        d.event_id,\n        d.kind,\n        d.amount_jpy,\n        MIN(c.closed_month) AS closed_month\n    FROM dedup d\n    JOIN closings c\n      ON d.load_id <= c.load_id\n     AND d.event_month <= c.closed_month\n    GROUP BY d.event_id, d.kind, d.amount_jpy\n)\nSELECT\n    TO_CHAR(c.closed_month, 'YYYY-MM') AS closed_month,\n    COALESCE(SUM(CASE a.kind WHEN 'sale' THEN a.amount_jpy WHEN 'refund' THEN -a.amount_jpy END), 0) AS reported_amount_jpy\nFROM closings c\nLEFT JOIN assigned a\n  ON a.closed_month = c.closed_month\nGROUP BY c.closed_month\nORDER BY c.closed_month"
+ },
+ {
+  "arm": 3,
+  "model": "sonnet",
+  "rep": 5,
+  "ok": true,
+  "got": [
+   [
+    "2026-10",
+    1000
+   ],
+   [
+    "2026-11",
+    134000
+   ],
+   [
+    "2026-12",
+    55500
+   ]
+  ],
+  "sql": "WITH dedup AS (\n    SELECT\n        event_id,\n        kind,\n        amount_jpy,\n        load_id,\n        DATE_TRUNC('MONTH', CONVERT_TIMEZONE('Asia/Tokyo', occurred_at))::DATE AS event_month\n    FROM raw\n    QUALIFY ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY load_id) = 1\n),\nassigned AS (\n    SELECT\n        d.event_id,\n        IFF(d.kind = 'refund', -d.amount_jpy, d.amount_jpy) AS signed_amount,\n        c.closed_month\n    FROM dedup d\n    JOIN closings c\n      ON d.load_id <= c.load_id\n     AND d.event_month <= c.closed_month\n    QUALIFY ROW_NUMBER() OVER (PARTITION BY d.event_id ORDER BY c.closed_month) = 1\n)\nSELECT\n    TO_CHAR(c.closed_month, 'YYYY-MM') AS closed_month,\n    COALESCE(SUM(a.signed_amount), 0) AS reported_amount_jpy\nFROM closings c\nLEFT JOIN assigned a\n  ON a.closed_month = c.closed_month\nGROUP BY c.closed_month\nORDER BY c.closed_month"
+ },
+ {
+  "arm": 4,
+  "model": "haiku",
+  "rep": 0,
+  "ok": true,
+  "got": [
+   [
+    "2026-10",
+    1000
+   ],
+   [
+    "2026-11",
+    134000
+   ],
+   [
+    "2026-12",
+    55500
+   ]
+  ],
+  "sql": "WITH first_rows AS (\n  SELECT\n    event_id,\n    load_id,\n    CASE\n      WHEN kind = 'sale' THEN amount_jpy\n      WHEN kind = 'refund' THEN -amount_jpy\n    END AS signed_jpy,\n    DATE_TRUNC('month', CONVERT_TIMEZONE('Asia/Tokyo', occurred_at))::DATE AS event_month\n  FROM raw\n  QUALIFY ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY load_id) = 1\n),\nassigned AS (\n  SELECT\n    f.event_id,\n    f.signed_jpy,\n    MIN(c.closed_month) AS report_month\n  FROM first_rows f\n  JOIN closings c\n    ON f.load_id <= c.load_id\n   AND f.event_month <= c.closed_month\n  GROUP BY f.event_id, f.signed_jpy\n)\nSELECT\n  TO_CHAR(c.closed_month, 'YYYY-MM') AS closed_month,\n  COALESCE(SUM(a.signed_jpy), 0) AS reported_jpy\nFROM closings c\nLEFT JOIN assigned a\n  ON a.report_month = c.closed_month\nGROUP BY c.closed_month\nORDER BY c.closed_month"
+ },
+ {
+  "arm": 4,
+  "model": "haiku",
+  "rep": 1,
+  "ok": true,
+  "got": [
+   [
+    "2026-10",
+    1000
+   ],
+   [
+    "2026-11",
+    134000
+   ],
+   [
+    "2026-12",
+    55500
+   ]
+  ],
+  "sql": "WITH dedup AS (\n  SELECT event_id, kind, amount_jpy, occurred_at, load_id,\n         ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY load_id) AS rn\n  FROM raw\n),\nev AS (\n  SELECT event_id,\n         DATE_TRUNC('month', CONVERT_TIMEZONE('Asia/Tokyo', occurred_at))::DATE AS ev_month,\n         load_id AS seen_load,\n         IFF(kind = 'refund', -amount_jpy, amount_jpy) AS signed_amt\n  FROM dedup\n  WHERE rn = 1\n),\ncl AS (\n  SELECT ROW_NUMBER() OVER (ORDER BY closed_month) AS k,\n         closed_month,\n         load_id\n  FROM closings\n),\nfirst_cover AS (\n  SELECT ev.event_id, ev.signed_amt, cl.k,\n         ROW_NUMBER() OVER (PARTITION BY ev.event_id ORDER BY cl.k) AS rn\n  FROM ev\n  JOIN cl\n    ON cl.load_id >= ev.seen_load\n   AND cl.closed_month >= ev.ev_month\n)\nSELECT TO_CHAR(cl.closed_month, 'YYYY-MM') AS closed_ym,\n       COALESCE(SUM(fc.signed_amt), 0) AS report_jpy\nFROM cl\nLEFT JOIN first_cover fc\n  ON fc.k = cl.k\n AND fc.rn = 1\nGROUP BY cl.k, cl.closed_month\nORDER BY cl.k"
+ },
+ {
+  "arm": 4,
+  "model": "haiku",
+  "rep": 2,
+  "ok": true,
+  "got": [
+   [
+    "2026-10",
+    1000
+   ],
+   [
+    "2026-11",
+    134000
+   ],
+   [
+    "2026-12",
+    55500
+   ]
+  ],
+  "sql": "WITH first_rows AS (\n  SELECT\n    event_id,\n    load_id AS seen_load,\n    IFF(kind = 'refund', -amount_jpy, amount_jpy) AS signed_amount,\n    DATE_TRUNC('month', CONVERT_TIMEZONE('Asia/Tokyo', occurred_at))::DATE AS event_month\n  FROM raw\n  QUALIFY ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY load_id) = 1\n),\ncl AS (\n  SELECT\n    closed_month,\n    load_id,\n    ROW_NUMBER() OVER (ORDER BY closed_month) AS k\n  FROM closings\n),\ncum AS (\n  SELECT\n    cl.k,\n    cl.closed_month,\n    SUM(f.signed_amount) AS cum_amt\n  FROM cl\n  LEFT JOIN first_rows f\n    ON f.seen_load <= cl.load_id\n   AND f.event_month <= cl.closed_month\n  GROUP BY cl.k, cl.closed_month\n)\nSELECT\n  TO_CHAR(c.closed_month, 'YYYY-MM') AS closed_month,\n  COALESCE(c.cum_amt, 0) - COALESCE(p.cum_amt, 0) AS reported_amount\nFROM cum c\nLEFT JOIN cum p\n  ON p.k = c.k - 1\nORDER BY c.k"
+ },
+ {
+  "arm": 4,
+  "model": "haiku",
+  "rep": 3,
+  "ok": true,
+  "got": [
+   [
+    "2026-10",
+    1000
+   ],
+   [
+    "2026-11",
+    134000
+   ],
+   [
+    "2026-12",
+    55500
+   ]
+  ],
+  "sql": "WITH dedup AS (\n  SELECT\n    event_id,\n    load_id AS seen_load,\n    DATE_TRUNC('month', CONVERT_TIMEZONE('Asia/Tokyo', occurred_at))::DATE AS month_jst,\n    CASE WHEN kind = 'sale' THEN amount_jpy ELSE -amount_jpy END AS value_jpy\n  FROM raw\n  QUALIFY ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY load_id) = 1\n),\ncl AS (\n  SELECT\n    closed_month,\n    load_id,\n    ROW_NUMBER() OVER (ORDER BY closed_month) AS k\n  FROM closings\n),\nfirst_cover AS (\n  SELECT\n    d.event_id,\n    d.value_jpy,\n    MIN(c.k) AS k\n  FROM dedup d\n  JOIN cl c\n    ON d.seen_load <= c.load_id\n   AND d.month_jst <= c.closed_month\n  GROUP BY d.event_id, d.value_jpy\n)\nSELECT\n  TO_CHAR(c.closed_month, 'YYYY-MM') AS closed_month_ym,\n  COALESCE(SUM(f.value_jpy), 0) AS report_jpy\nFROM cl c\nLEFT JOIN first_cover f\n  ON f.k = c.k\nGROUP BY c.k, c.closed_month\nORDER BY c.k"
+ },
+ {
+  "arm": 4,
+  "model": "haiku",
+  "rep": 4,
+  "ok": true,
+  "got": [
+   [
+    "2026-10",
+    1000
+   ],
+   [
+    "2026-11",
+    134000
+   ],
+   [
+    "2026-12",
+    55500
+   ]
+  ],
+  "sql": "WITH canon AS (\n  SELECT event_id, kind, amount_jpy, load_id, occurred_at\n  FROM raw\n  QUALIFY ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY load_id ASC) = 1\n),\nev AS (\n  SELECT\n    event_id,\n    DATE_TRUNC('MONTH', CONVERT_TIMEZONE('Asia/Tokyo', occurred_at))::DATE AS m,\n    load_id AS seen_load,\n    CASE WHEN kind = 'refund' THEN -amount_jpy ELSE amount_jpy END AS amt\n  FROM canon\n),\ncl AS (\n  SELECT closed_month, load_id AS close_load,\n         ROW_NUMBER() OVER (ORDER BY closed_month) AS k\n  FROM closings\n),\nassign AS (\n  SELECT ev.event_id, ev.amt, MIN(cl.k) AS k\n  FROM ev\n  JOIN cl\n    ON ev.seen_load <= cl.close_load\n   AND ev.m <= cl.closed_month\n  GROUP BY ev.event_id, ev.amt\n)\nSELECT\n  TO_CHAR(cl.closed_month, 'YYYY-MM') AS closed_month,\n  COALESCE(SUM(a.amt), 0) AS report_jpy\nFROM cl\nLEFT JOIN assign a\n  ON a.k = cl.k\nGROUP BY cl.closed_month, cl.k\nORDER BY cl.closed_month"
+ },
+ {
+  "arm": 4,
+  "model": "haiku",
+  "rep": 5,
+  "ok": true,
+  "got": [
+   [
+    "2026-10",
+    1000
+   ],
+   [
+    "2026-11",
+    134000
+   ],
+   [
+    "2026-12",
+    55500
+   ]
+  ],
+  "sql": "WITH first_rows AS (\n  SELECT\n    event_id,\n    kind,\n    amount_jpy,\n    load_id,\n    DATE_TRUNC('month', CONVERT_TIMEZONE('Asia/Tokyo', occurred_at))::DATE AS m\n  FROM raw\n  QUALIFY ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY load_id) = 1\n),\nsigned_rows AS (\n  SELECT\n    load_id AS seen_load,\n    m,\n    CASE WHEN kind = 'refund' THEN -amount_jpy ELSE amount_jpy END AS amt\n  FROM first_rows\n),\ncl AS (\n  SELECT\n    closed_month,\n    load_id AS cload,\n    COALESCE(LAG(load_id) OVER (ORDER BY closed_month), -1) AS prev_load,\n    COALESCE(LAG(closed_month) OVER (ORDER BY closed_month), DATE '1900-01-01') AS prev_month\n  FROM closings\n)\nSELECT\n  TO_CHAR(cl.closed_month, 'YYYY-MM') AS closed_month_ym,\n  COALESCE(SUM(r.amt), 0) AS report_jpy\nFROM cl\nLEFT JOIN signed_rows r\n  ON r.seen_load <= cl.cload\n AND r.m <= cl.closed_month\n AND NOT (r.seen_load <= cl.prev_load AND r.m <= cl.prev_month)\nGROUP BY cl.closed_month\nORDER BY cl.closed_month"
+ },
+ {
+  "arm": 4,
+  "model": "sonnet",
+  "rep": 0,
+  "ok": true,
+  "got": [
+   [
+    "2026-10",
+    1000
+   ],
+   [
+    "2026-11",
+    134000
+   ],
+   [
+    "2026-12",
+    55500
+   ]
+  ],
+  "sql": "WITH events AS (\n    SELECT\n        event_id,\n        load_id,\n        DATE_TRUNC('MONTH', CONVERT_TIMEZONE('Asia/Tokyo', occurred_at))::DATE AS event_month,\n        CASE kind WHEN 'sale' THEN amount_jpy WHEN 'refund' THEN -amount_jpy END AS signed_amount\n    FROM raw\n    QUALIFY ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY load_id) = 1\n),\nassigned AS (\n    SELECT\n        e.event_id,\n        e.signed_amount,\n        MIN(c.closed_month) AS closed_month\n    FROM events e\n    JOIN closings c\n      ON e.load_id <= c.load_id\n     AND e.event_month <= c.closed_month\n    GROUP BY e.event_id, e.signed_amount\n)\nSELECT\n    TO_CHAR(c.closed_month, 'YYYY-MM') AS closed_month,\n    COALESCE(SUM(a.signed_amount), 0) AS reported_amount_jpy\nFROM closings c\nLEFT JOIN assigned a\n  ON a.closed_month = c.closed_month\nGROUP BY c.closed_month\nORDER BY c.closed_month"
+ },
+ {
+  "arm": 4,
+  "model": "sonnet",
+  "rep": 1,
+  "ok": true,
+  "got": [
+   [
+    "2026-10",
+    1000
+   ],
+   [
+    "2026-11",
+    134000
+   ],
+   [
+    "2026-12",
+    55500
+   ]
+  ],
+  "sql": "WITH events AS (\n    SELECT\n        event_id,\n        load_id,\n        DATE_TRUNC('MONTH', CONVERT_TIMEZONE('Asia/Tokyo', occurred_at))::DATE AS event_month,\n        CASE kind WHEN 'sale' THEN amount_jpy WHEN 'refund' THEN -amount_jpy END AS signed_amount\n    FROM raw\n    QUALIFY ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY load_id) = 1\n),\nreported AS (\n    SELECT\n        c.closed_month,\n        e.signed_amount\n    FROM events e\n    JOIN closings c\n      ON e.load_id <= c.load_id\n     AND e.event_month <= c.closed_month\n    QUALIFY ROW_NUMBER() OVER (PARTITION BY e.event_id ORDER BY c.closed_month) = 1\n)\nSELECT\n    TO_CHAR(c.closed_month, 'YYYY-MM') AS closed_month,\n    COALESCE(SUM(r.signed_amount), 0) AS reported_amount_jpy\nFROM closings c\nLEFT JOIN reported r\n  ON r.closed_month = c.closed_month\nGROUP BY c.closed_month\nORDER BY c.closed_month"
+ },
+ {
+  "arm": 4,
+  "model": "sonnet",
+  "rep": 2,
+  "ok": true,
+  "got": [
+   [
+    "2026-10",
+    1000
+   ],
+   [
+    "2026-11",
+    134000
+   ],
+   [
+    "2026-12",
+    55500
+   ]
+  ],
+  "sql": "WITH events AS (\n    SELECT\n        event_id,\n        load_id,\n        DATE_TRUNC('MONTH', CONVERT_TIMEZONE('Asia/Tokyo', occurred_at))::DATE AS event_month,\n        IFF(kind = 'refund', -amount_jpy, amount_jpy) AS signed_amount\n    FROM raw\n    QUALIFY ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY load_id) = 1\n),\nreported AS (\n    SELECT\n        c.closed_month,\n        e.signed_amount\n    FROM events AS e\n    JOIN closings AS c\n      ON e.load_id <= c.load_id\n     AND e.event_month <= c.closed_month\n    QUALIFY ROW_NUMBER() OVER (PARTITION BY e.event_id ORDER BY c.closed_month) = 1\n)\nSELECT\n    TO_CHAR(c.closed_month, 'YYYY-MM') AS closed_month,\n    COALESCE(SUM(r.signed_amount), 0) AS reported_amount_jpy\nFROM closings AS c\nLEFT JOIN reported AS r\n  ON r.closed_month = c.closed_month\nGROUP BY c.closed_month\nORDER BY c.closed_month"
+ },
+ {
+  "arm": 4,
+  "model": "sonnet",
+  "rep": 3,
+  "ok": true,
+  "got": [
+   [
+    "2026-10",
+    1000
+   ],
+   [
+    "2026-11",
+    134000
+   ],
+   [
+    "2026-12",
+    55500
+   ]
+  ],
+  "sql": "WITH dedup AS (\n    SELECT\n        event_id,\n        load_id,\n        DATE_TRUNC('MONTH', CONVERT_TIMEZONE('Asia/Tokyo', occurred_at))::DATE AS event_month,\n        IFF(kind = 'refund', -amount_jpy, amount_jpy) AS signed_amount\n    FROM raw\n    QUALIFY ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY load_id) = 1\n),\nassigned AS (\n    SELECT\n        c.closed_month,\n        d.signed_amount\n    FROM dedup AS d\n    JOIN closings AS c\n      ON d.load_id <= c.load_id\n     AND d.event_month <= c.closed_month\n    QUALIFY ROW_NUMBER() OVER (PARTITION BY d.event_id ORDER BY c.closed_month) = 1\n)\nSELECT\n    TO_CHAR(c.closed_month, 'YYYY-MM') AS closed_month_ym,\n    COALESCE(SUM(a.signed_amount), 0) AS reported_amount_jpy\nFROM closings AS c\nLEFT JOIN assigned AS a\n  ON a.closed_month = c.closed_month\nGROUP BY c.closed_month\nORDER BY c.closed_month"
+ },
+ {
+  "arm": 4,
+  "model": "sonnet",
+  "rep": 4,
+  "ok": true,
+  "got": [
+   [
+    "2026-10",
+    1000
+   ],
+   [
+    "2026-11",
+    134000
+   ],
+   [
+    "2026-12",
+    55500
+   ]
+  ],
+  "sql": "WITH first_rows AS (\n    SELECT\n        event_id,\n        load_id,\n        DATE_TRUNC('MONTH', CONVERT_TIMEZONE('Asia/Tokyo', occurred_at))::DATE AS event_month,\n        IFF(kind = 'refund', -amount_jpy, amount_jpy) AS signed_amount\n    FROM raw\n    QUALIFY ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY load_id) = 1\n),\nreported AS (\n    SELECT\n        f.event_id,\n        f.signed_amount,\n        MIN(c.closed_month) AS report_month\n    FROM first_rows AS f\n    JOIN closings AS c\n      ON f.load_id <= c.load_id\n     AND f.event_month <= c.closed_month\n    GROUP BY f.event_id, f.signed_amount\n)\nSELECT\n    TO_CHAR(c.closed_month, 'YYYY-MM') AS closed_month,\n    COALESCE(SUM(r.signed_amount), 0) AS reported_amount_jpy\nFROM closings AS c\nLEFT JOIN reported AS r\n  ON r.report_month = c.closed_month\nGROUP BY c.closed_month\nORDER BY c.closed_month"
+ },
+ {
+  "arm": 4,
+  "model": "sonnet",
+  "rep": 5,
+  "ok": true,
+  "got": [
+   [
+    "2026-10",
+    1000
+   ],
+   [
+    "2026-11",
+    134000
+   ],
+   [
+    "2026-12",
+    55500
+   ]
+  ],
+  "sql": "WITH events AS (\n    SELECT\n        event_id,\n        load_id,\n        DATE_TRUNC('MONTH', CONVERT_TIMEZONE('Asia/Tokyo', occurred_at))::DATE AS event_month,\n        IFF(kind = 'refund', -amount_jpy, amount_jpy) AS signed_amount\n    FROM raw\n    QUALIFY ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY load_id) = 1\n),\nassigned AS (\n    SELECT\n        e.event_id,\n        e.signed_amount,\n        MIN(c.closed_month) AS report_month\n    FROM events e\n    JOIN closings c\n      ON e.load_id <= c.load_id\n     AND e.event_month <= c.closed_month\n    GROUP BY e.event_id, e.signed_amount\n)\nSELECT\n    TO_CHAR(c.closed_month, 'YYYY-MM') AS closed_month,\n    COALESCE(SUM(a.signed_amount), 0) AS reported_amount_jpy\nFROM closings c\nLEFT JOIN assigned a\n  ON a.report_month = c.closed_month\nGROUP BY c.closed_month\nORDER BY c.closed_month"
+ }
+]

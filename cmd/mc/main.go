@@ -100,8 +100,11 @@ func scaleAll(ctx context.Context, target string, rows int) (err error) {
 	}
 	defer func() { err = errors.Join(err, db.Close(ctx)) }()
 	scaled, err := runner.Scale(ctx, db, rows, runner.Pick(scored, 3))
-	// A failed run may have cost an hour, so its measurements are kept.
-	return errors.Join(err, jsonfile.Write("data/scale-"+target+".json", scaled))
+	if err != nil {
+		// A failed run may have cost an hour, so its measurements are kept beside the last full run.
+		return errors.Join(err, jsonfile.Write("data/scale-"+target+".partial.json", scaled))
+	}
+	return jsonfile.Write("data/scale-"+target+".json", scaled)
 }
 
 func writeReport() error {

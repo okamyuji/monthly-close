@@ -144,11 +144,29 @@ func TestOpenReplacesALeftoverSchema(t *testing.T) {
 	}
 }
 
-func TestDriverErrorsAreNotSQLErrors(t *testing.T) {
-	for number, want := range map[int]bool{0: false, 1: true, 249999: true, 250000: false} {
-		if got := IsSQLError(&sf.SnowflakeError{Number: number}); got != want {
-			t.Errorf("IsSQLError(%d) = %v, want %v", number, got, want)
+func TestOnlyFaultsOfTheStatementAreSQLErrors(t *testing.T) {
+	for _, c := range []struct {
+		number int
+		state  string
+		want   bool
+	}{
+		{1003, "42000", true},   // syntax error
+		{2003, "42S02", true},   // unknown table
+		{2139, "02000", true},   // unknown function
+		{100051, "22012", true}, // division by zero
+		{90150, "22000", true},  // subquery with two rows
+		{9999, "99999", true},   // not implemented in fakesnow
+		{3001, "42501", false},  // missing privilege
+		{606, "57P03", false},   // no warehouse
+		{90000, "22000", false}, // mixed state, such as a suspended warehouse
+		{260000, "", false},     // failure of the driver
+	} {
+		if got := IsSQLError(&sf.SnowflakeError{Number: c.number, SQLState: c.state}); got != c.want {
+			t.Errorf("IsSQLError(%d, %s) = %v, want %v", c.number, c.state, got, c.want)
 		}
+	}
+	if IsSQLError(errors.New("connection refused")) {
+		t.Error("a lost connection counts as an SQL error")
 	}
 }
 

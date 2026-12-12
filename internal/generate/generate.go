@@ -38,7 +38,7 @@ func (r Record) key() string {
 // Ask sends one prompt to a model and returns the answer and the exact model ID.
 type Ask func(ctx context.Context, model, prompt string) (text, modelID string, err error)
 
-var codeBlock = regexp.MustCompile("(?is)```(?:sql)?[ \t]*\n(.*?)```")
+var codeBlock = regexp.MustCompile("(?s)```[a-zA-Z]*[ \t]*\n(.*?)```")
 
 func extractSQL(text string) string {
 	if m := codeBlock.FindStringSubmatch(text); m != nil {

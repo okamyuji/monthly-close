@@ -4,3 +4,5 @@ pilot/
 tmp/
 tools/tla/tla2tools.jar
 cover.out
+*.tmp
+*.partial.json

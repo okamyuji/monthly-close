@@ -77,15 +77,20 @@ func TestScaleSavesWhatItMeasured(t *testing.T) {
 	for _, c := range []struct {
 		in    []runner.Scored
 		fails bool
+		file  string
 		saved int
-	}{{good, false, 4}, {broken, true, 1}} {
+	}{
+		{good, false, "data/scale-local.json", 4},
+		{broken, true, "data/scale-local.partial.json", 1},
+		{broken, true, "data/scale-local.json", 4},
+	} {
 		if err := jsonfile.Write(picksFile, c.in); err != nil {
 			t.Fatal(err)
 		}
 		err := run(context.Background(), []string{"scale", "-target", "local", "-rows", "1000"})
-		got, readErr := jsonfile.Read[runner.Scaled]("data/scale-local.json")
+		got, readErr := jsonfile.Read[runner.Scaled](c.file)
 		if (err != nil) != c.fails || readErr != nil || len(got) != c.saved {
-			t.Errorf("error %v, %v with %d records saved, want %d", err, readErr, len(got), c.saved)
+			t.Errorf("error %v, %v with %d records in %s, want %d", err, readErr, len(got), c.file, c.saved)
 		}
 	}
 }

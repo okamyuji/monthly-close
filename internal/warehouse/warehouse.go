@@ -26,7 +26,11 @@ const (
 // ErrTimeout reports a statement that ran past its limit.
 var ErrTimeout = errors.New("statement timeout")
 
-const statementTimeout = 630
+// Error numbers of Snowflake.
+const (
+	statementTimeout     = 630
+	subqueryWithManyRows = 90150
+)
 
 var errCrashed = errors.New("fakesnow crashed on the statement")
 
@@ -85,7 +89,9 @@ func (db *DB) prepare(ctx context.Context) error {
 		setup = append([]string{"CREATE DATABASE IF NOT EXISTS monthly_close"}, setup...)
 		setup = append(setup, "PRAGMA enable_profiling='json'", "PRAGMA profiling_output='"+profilePath+"'")
 	} else {
-		setup = append(setup, "ALTER SESSION SET USE_CACHED_RESULT = FALSE")
+		setup = append(setup, "ALTER SESSION SET USE_CACHED_RESULT = FALSE",
+			// The default of a new account. It decides which comparisons of dates and times hold.
+			"ALTER SESSION SET TIMEZONE = 'America/Los_Angeles'")
 	}
 	if err := db.SetTimeout(ctx, Limit); err != nil {
 		return err
@@ -177,9 +183,23 @@ func (db *DB) classify(ctx context.Context, err error) error {
 	return err
 }
 
-// IsSQLError reports whether the server rejected the statement itself. The
-// driver numbers its own failures, such as a lost connection, from 250000.
+// IsSQLError reports whether the server rejected the statement itself. Other
+// errors, such as a suspended warehouse, would fail every later statement too.
 func IsSQLError(err error) bool {
+	if errors.Is(err, errCrashed) {
+		return true
+	}
 	var e *sf.SnowflakeError
-	return errors.Is(err, errCrashed) || errors.As(err, &e) && e.Number > 0 && e.Number < 250000
+	if !errors.As(err, &e) {
+		return false
+	}
+	switch e.SQLState {
+	case "42501": // missing privilege
+		return false
+	case "22000": // covers faults of the statement and of the warehouse
+		return e.Number == subqueryWithManyRows
+	case "02000", "99999": // unknown function; not implemented in fakesnow
+		return true
+	}
+	return strings.HasPrefix(e.SQLState, "42") || strings.HasPrefix(e.SQLState, "22")
 }

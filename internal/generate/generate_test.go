@@ -34,6 +34,7 @@ func TestExtractSQL(t *testing.T) {
 		{" SELECT 1 ; \n", "SELECT 1"},
 		{"```\nSELECT 1\n```\n```sql\nSELECT 2\n```", "SELECT 1"},
 		{"```sql\n\n```", ""},
+		{"```snowflake\nSELECT 1\n```", "SELECT 1"},
 	} {
 		if got := extractSQL(c.in); got != c.want {
 			t.Errorf("extractSQL(%q) = %q, want %q", c.in, got, c.want)
